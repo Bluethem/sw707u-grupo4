@@ -354,7 +354,7 @@ El `Dockerfile` del backend usa build multi-stage para producir una imagen míni
 
 ```dockerfile
 # Etapa 1: compilación
-FROM golang:1.22-alpine AS builder
+FROM golang:1.26-alpine AS builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
@@ -894,7 +894,7 @@ El workflow `.github/workflows/quality-gates.yml` corre en cada pull request:
 | Suite completa contra PostgreSQL + Redis | `go test ./... -p 1 -coverpkg=./...` | Sí |
 | Cobertura mínima (no retroceder) | `scripts/ci/coverage-gate.sh` con mínimo 66,0 % | Sí |
 | Tipos del frontend | `tsc --noEmit` | Sí |
-| Dependencias con CVE | `govulncheck` | No (informativo hasta actualizar dependencias) |
+| Dependencias con CVE | `govulncheck` (sin vulnerabilidades alcanzables) | Sí |
 
 El gate de cobertura se probó localmente en los dos sentidos: con mínimo 66 % pasa (66,9 %) y con mínimo 70 % falla con `::error::`.
 

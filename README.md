@@ -17,7 +17,7 @@
 
 FlowFacture es un sistema multi-tenant de emisión de comprobantes electrónicos (boletas y facturas) orientado a pequeñas y medianas empresas peruanas. Implementa el flujo completo de facturación electrónica: desde la venta en el POS hasta la transmisión asíncrona a SUNAT, incluyendo control de stock, gestión de catálogo, resúmenes diarios y anulaciones.
 
-**Stack:** Go 1.22 · Next.js 15 · PostgreSQL 16 · Redis 7 · Docker Compose
+**Stack:** Go 1.26 · Next.js 15 · PostgreSQL 16 · Redis 7 · Docker Compose
 
 ---
 
@@ -82,7 +82,7 @@ docker compose -f docker-compose.yml -f docker-compose.sunat-sim.yml up --build
 ```
 sw707u-grupo4/
 ├── src/
-│   ├── backend/          Go 1.22 — API + Worker + Seed
+│   ├── backend/          Go 1.26 — API + Worker + Seed
 │   │   ├── cmd/
 │   │   │   ├── api/      Servidor HTTP (:8080)
 │   │   │   ├── worker/   Procesador outbox (SUNAT)
