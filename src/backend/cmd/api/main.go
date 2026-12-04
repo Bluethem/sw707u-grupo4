@@ -84,7 +84,8 @@ func run() error {
 	clientes := postgres.NewClienteRepository(pool)
 	productos := postgres.NewProductoRepository(pool)
 	configCatalogo := postgres.NewConfigCatalogoRepository(pool)
-	gestion := gestionapp.NewService(empresas, usuarios, series, clientes, productos, productos, configCatalogo)
+	gestion := gestionapp.NewService(empresas, usuarios, series, clientes, productos, productos, configCatalogo).
+		ConAuditoria(postgres.NewAuditoriaRepository(pool))
 	sessions := redisadapter.NewSessionStore(redisClient, cfg.SessionTTL)
 
 	firmaPort, firmaMode, err := firma.NewFromPaths(cfg.SunatCertPath, cfg.SunatCertPassword)

@@ -95,6 +95,7 @@ type ListarProductosFilter struct {
 type Service struct {
 	empresas       EmpresaRepository
 	usuarios       UsuarioRepository
+	auditoria      *Auditoria
 	series         SerieRepository
 	clientes       ClienteRepository
 	productos      ProductoRepository
@@ -220,6 +221,7 @@ func (s *Service) RUCEditable(ctx context.Context, empresaID string) (bool, erro
 }
 
 type ActualizarEmpresaInput struct {
+	ActorID         string
 	RUC             *string
 	RazonSocial     *string
 	DomicilioFiscal *string
@@ -257,7 +259,18 @@ func (s *Service) ActualizarEmpresaMe(ctx context.Context, empresaID string, inp
 	if err := domain.ValidarCambioEmpresa(actual, empresa, tieneComprobantes); err != nil {
 		return domain.Empresa{}, err
 	}
-	return s.empresas.Actualizar(ctx, empresa)
+	actualizada, err := s.empresas.Actualizar(ctx, empresa)
+	if err != nil {
+		return domain.Empresa{}, err
+	}
+	if cambios := domain.CambiosEmpresa(actual, actualizada); len(cambios) > 0 {
+		s.auditoria.Registrar(ctx, domain.Evento{
+			EmpresaID: empresaID, ActorID: input.ActorID, Accion: domain.AccionEmpresaActualizada,
+			RecursoTipo: domain.RecursoEmpresa, RecursoID: empresaID,
+			Detalle: map[string]any{"cambios": cambios},
+		})
+	}
+	return actualizada, nil
 }
 
 // La gestión de usuarios se extrajo a usuarios.go (Extract Class, semana 12).
@@ -278,8 +291,17 @@ func (s *Service) ActualizarUsuario(ctx context.Context, empresaID, usuarioID st
 
 // Usuarios devuelve el servicio de usuarios que comparte el repositorio.
 func (s *Service) Usuarios() *Usuarios {
-	return NewUsuarios(s.usuarios)
+	return NewUsuarios(s.usuarios).ConAuditoria(s.auditoria)
 }
+
+// ConAuditoria activa la bitácora (la API la usa; seed y worker no).
+func (s *Service) ConAuditoria(repo AuditoriaRepository) *Service {
+	s.auditoria = NewAuditoria(repo)
+	return s
+}
+
+// Auditoria da acceso a la bitácora (nil si no está activa: no registra nada).
+func (s *Service) Auditoria() *Auditoria { return s.auditoria }
 
 type CrearSerieInput struct {
 	Tipo      domain.TipoSerie

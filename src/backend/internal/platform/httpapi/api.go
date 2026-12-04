@@ -92,6 +92,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/clientes", authenticated(http.HandlerFunc(api.listarClientes)))
 	mux.Handle("GET /api/v1/clientes/{id}", authenticated(http.HandlerFunc(api.obtenerCliente)))
 	mux.Handle("PATCH /api/v1/clientes/{id}", authenticated(http.HandlerFunc(api.actualizarCliente)))
+	mux.Handle("GET /api/v1/auditoria", admin(api.listarAuditoria))
 	mux.Handle("GET /api/v1/empresas/me", admin(api.obtenerEmpresa))
 	mux.Handle("PATCH /api/v1/empresas/me", admin(api.actualizarEmpresa))
 	mux.Handle("POST /api/v1/usuarios", admin(api.crearUsuario))
@@ -159,11 +160,13 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !usuario.Activo {
+		a.registrarLogin(r, usuario, gestiondomain.AccionLoginFallido, "usuario inactivo")
 		writeError(w, http.StatusUnauthorized, "credenciales invalidas")
 		return
 	}
 	if err := platformauth.VerifyPassword(usuario.PasswordHash, input.Password); err != nil {
 		if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+			a.registrarLogin(r, usuario, gestiondomain.AccionLoginFallido, "contraseña incorrecta")
 			writeError(w, http.StatusUnauthorized, "credenciales invalidas")
 		} else {
 			writeDomainError(w, err)
@@ -180,6 +183,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !empresa.Activa {
+		a.registrarLogin(r, usuario, gestiondomain.AccionLoginFallido, "empresa inactiva")
 		writeError(w, http.StatusUnauthorized, "credenciales invalidas")
 		return
 	}
@@ -194,6 +198,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	a.registrarLogin(r, usuario, gestiondomain.AccionLogin, "")
 	writeJSON(w, http.StatusOK, map[string]string{"token": token})
 }
 
@@ -248,7 +253,8 @@ func (a *API) actualizarEmpresa(w http.ResponseWriter, r *http.Request) {
 	}
 	current, _ := platformauth.UserFromContext(r.Context())
 	empresa, err := a.gestion.ActualizarEmpresaMe(r.Context(), current.EmpresaID, gestionapp.ActualizarEmpresaInput{
-		RUC: input.RUC, RazonSocial: input.RazonSocial, DomicilioFiscal: input.DomicilioFiscal,
+		ActorID: current.ID,
+		RUC:     input.RUC, RazonSocial: input.RazonSocial, DomicilioFiscal: input.DomicilioFiscal,
 		Regimen: input.Regimen, Activa: input.Activa,
 	})
 	if err != nil {

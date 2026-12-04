@@ -10,6 +10,13 @@ y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de 
 ### Added
 
 - **Pantalla `/admin/usuarios`** (solo administrador, enlace "Usuarios" en el menú): lista con búsqueda, filtro por rol e inactivos; crear usuario con contraseña temporal generada; editar nombre, correo y rol; restablecer contraseña; desactivar (con confirmación) y reactivar. La fila propia aparece marcada "(tú)" y no permite desactivarse ni cambiarse el rol.
+- **Bitácora de auditoría** (migración `000009`, tabla `auditoria`) y pantalla `/admin/auditoria`. Registra:
+  - inicios de sesión, también los fallidos con su motivo;
+  - creación, cambios, desactivación y restablecimiento de contraseña de usuarios;
+  - cambios de la propia cuenta;
+  - cambios de la empresa, con el antes y el después.
+
+  `GET /api/v1/auditoria` (solo admin) admite filtros por acción, actor y fecha, con paginación.
 - **Pantalla `/admin/empresa`:** el administrador edita la razón social, el domicilio fiscal y el régimen tributario. El RUC se valida con su dígito verificador y se bloquea en pantalla después de la primera emisión. `GET`/`PATCH /api/v1/empresas/me` devuelven `ruc_editable`.
 - **Pantalla `/cuenta` (Mi cuenta)** para cajeros y administradores. Se abre desde el nombre en el menú. Permite cambiar el propio nombre y la contraseña (pide la actual y la confirmación). API nueva: `PATCH /api/v1/auth/me` y `POST /api/v1/auth/password`.
 - **Cierre de sesiones al cambiar la contraseña:** las sesiones de Redis se indexan por usuario (`user_sessions:<id>`). Cambiar la propia contraseña cierra las demás sesiones, y si un administrador restablece la de alguien, se cierran todas las de esa persona.

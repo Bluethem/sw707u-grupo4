@@ -32,16 +32,24 @@ type UsuarioRepository interface {
 }
 
 type Usuarios struct {
-	repo UsuarioRepository
+	repo      UsuarioRepository
+	auditoria *Auditoria
 }
 
 func NewUsuarios(repo UsuarioRepository) *Usuarios {
 	return &Usuarios{repo: repo}
 }
 
+// ConAuditoria devuelve el servicio registrando sus cambios en la bitácora.
+func (s *Usuarios) ConAuditoria(a *Auditoria) *Usuarios {
+	return &Usuarios{repo: s.repo, auditoria: a}
+}
+
 const passwordMinima = 8
 
 type CrearUsuarioInput struct {
+	// ActorID es quien crea al usuario; vacío para procesos internos (seed).
+	ActorID  string
 	Email    string
 	Password string
 	Nombre   string
@@ -63,7 +71,7 @@ func (s *Usuarios) Crear(ctx context.Context, empresaID string, input CrearUsuar
 	if err != nil {
 		return domain.Usuario{}, err
 	}
-	return s.repo.Crear(ctx, domain.Usuario{
+	creado, err := s.repo.Crear(ctx, domain.Usuario{
 		ID:           uuid.NewString(),
 		EmpresaID:    empresaID,
 		Email:        email,
@@ -72,6 +80,13 @@ func (s *Usuarios) Crear(ctx context.Context, empresaID string, input CrearUsuar
 		Rol:          input.Rol,
 		Activo:       true,
 	})
+	if err != nil {
+		return domain.Usuario{}, err
+	}
+	s.auditoria.Registrar(ctx, eventoUsuario(domain.AccionUsuarioCreado, input.ActorID, creado, map[string]any{
+		"nombre": creado.Nombre, "rol": string(creado.Rol),
+	}))
+	return creado, nil
 }
 
 func (s *Usuarios) Listar(ctx context.Context, empresaID string) ([]domain.Usuario, error) {
@@ -114,7 +129,9 @@ func (s *Usuarios) Actualizar(ctx context.Context, empresaID, usuarioID string, 
 		}
 	}
 
-	return s.repo.Modificar(ctx, empresaID, usuarioID, func(actual domain.Usuario, adminsActivos int) (domain.Usuario, error) {
+	var antes domain.Usuario
+	nuevo, err := s.repo.Modificar(ctx, empresaID, usuarioID, func(actual domain.Usuario, adminsActivos int) (domain.Usuario, error) {
+		antes = actual
 		nuevo := actual
 		if input.Email != nil {
 			nuevo.Email = email
@@ -136,6 +153,28 @@ func (s *Usuarios) Actualizar(ctx context.Context, empresaID, usuarioID string, 
 		}
 		return nuevo, nil
 	})
+	if err != nil {
+		return domain.Usuario{}, err
+	}
+	s.registrarActualizacion(ctx, input.ActorID, antes, nuevo, input.Password != nil)
+	return nuevo, nil
+}
+
+// registrarActualizacion separa un PATCH en las acciones que lo componen.
+func (s *Usuarios) registrarActualizacion(ctx context.Context, actorID string, antes, despues domain.Usuario, password bool) {
+	if cambios := domain.CambiosUsuario(antes, despues); len(cambios) > 0 {
+		s.auditoria.Registrar(ctx, eventoUsuario(domain.AccionUsuarioActualizado, actorID, despues, map[string]any{"cambios": cambios}))
+	}
+	if password {
+		s.auditoria.Registrar(ctx, eventoUsuario(domain.AccionUsuarioPasswordRestablecida, actorID, despues, nil))
+	}
+	if antes.Activo != despues.Activo {
+		accion := domain.AccionUsuarioDesactivado
+		if despues.Activo {
+			accion = domain.AccionUsuarioActivado
+		}
+		s.auditoria.Registrar(ctx, eventoUsuario(accion, actorID, despues, nil))
+	}
 }
 
 // CambiarPassword cambia la contraseña del propio usuario: exige la actual.
@@ -154,11 +193,15 @@ func (s *Usuarios) CambiarPassword(ctx context.Context, empresaID, usuarioID, ac
 	if err != nil {
 		return err
 	}
-	_, err = s.repo.Modificar(ctx, empresaID, usuarioID, func(actual domain.Usuario, _ int) (domain.Usuario, error) {
+	actualizado, err := s.repo.Modificar(ctx, empresaID, usuarioID, func(actual domain.Usuario, _ int) (domain.Usuario, error) {
 		actual.PasswordHash = hash
 		return actual, nil
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	s.auditoria.Registrar(ctx, eventoUsuario(domain.AccionCuentaPasswordCambiada, usuarioID, actualizado, nil))
+	return nil
 }
 
 // ActualizarPerfil cambia los datos que cada usuario puede editar de sí mismo.
@@ -168,10 +211,19 @@ func (s *Usuarios) ActualizarPerfil(ctx context.Context, empresaID, usuarioID, n
 	if nombre == "" {
 		return domain.Usuario{}, fmt.Errorf("%w: nombre requerido", domain.ErrInvalido)
 	}
-	return s.repo.Modificar(ctx, empresaID, usuarioID, func(actual domain.Usuario, _ int) (domain.Usuario, error) {
+	var antes domain.Usuario
+	actualizado, err := s.repo.Modificar(ctx, empresaID, usuarioID, func(actual domain.Usuario, _ int) (domain.Usuario, error) {
+		antes = actual
 		actual.Nombre = nombre
 		return actual, nil
 	})
+	if err != nil {
+		return domain.Usuario{}, err
+	}
+	if cambios := domain.CambiosUsuario(antes, actualizado); len(cambios) > 0 {
+		s.auditoria.Registrar(ctx, eventoUsuario(domain.AccionCuentaPerfilActualizado, usuarioID, actualizado, map[string]any{"cambios": cambios}))
+	}
+	return actualizado, nil
 }
 
 func hashPassword(password string) (string, error) {

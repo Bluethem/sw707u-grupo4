@@ -105,6 +105,41 @@ Si el `PATCH` cambia la contraseña de alguien, se cierran todas sus sesiones ab
 
 Efecto en sesiones abiertas: cada petición autenticada relee al usuario en la base. Un usuario desactivado recibe `401` en su siguiente petición (su sesión se borra), y un cambio de rol se aplica sin volver a iniciar sesión.
 
+### `GET /api/v1/auditoria`
+
+Solo admin. Es la bitácora de la empresa del token, la más reciente primero:
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "creado_en": "…",
+      "accion": "usuario.actualizado",
+      "recurso_tipo": "usuario",
+      "recurso_id": "…",
+      "actor": { "id": "…", "nombre": "Administrador", "email": "admin@…" },
+      "detalle": {
+        "email": "caja@…",
+        "cambios": { "rol": { "antes": "cajero", "despues": "administrador" } }
+      }
+    }
+  ],
+  "total": 40
+}
+```
+
+Query: `accion`, `actor_id`, `desde`/`hasta` (`AAAA-MM-DD`, día de Perú; `hasta` incluye el día completo), `limit` (por defecto 50, máximo 200) y `offset`. Si `limit` u `offset` no son números, responde `400`.
+
+Acciones registradas:
+
+- `auth.login`, y `auth.login_fallido` con `motivo` (solo si el correo existe).
+- `usuario.creado`, `usuario.actualizado` (con `cambios`), `usuario.password_restablecida`, `usuario.desactivado` y `usuario.activado`.
+- `cuenta.password_cambiada` y `cuenta.perfil_actualizado`.
+- `empresa.actualizada` (con `cambios`).
+
+Nunca guarda contraseñas ni hashes. Un evento sin `actor.id` es un proceso interno (por ejemplo, el seed).
+
 ### `POST /api/v1/series` / `GET /api/v1/series` / `PATCH /api/v1/series`
 
 Series de facturación (`boleta` / `factura`).

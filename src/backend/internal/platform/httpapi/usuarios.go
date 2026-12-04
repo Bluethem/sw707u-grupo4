@@ -23,7 +23,8 @@ func (a *API) crearUsuario(w http.ResponseWriter, r *http.Request) {
 	}
 	current, _ := platformauth.UserFromContext(r.Context())
 	usuario, err := a.gestion.CrearUsuario(r.Context(), current.EmpresaID, gestionapp.CrearUsuarioInput{
-		Email: input.Email, Password: input.Password, Nombre: input.Nombre, Rol: input.Rol,
+		ActorID: current.ID,
+		Email:   input.Email, Password: input.Password, Nombre: input.Nombre, Rol: input.Rol,
 	})
 	if err != nil {
 		writeDomainError(w, err)

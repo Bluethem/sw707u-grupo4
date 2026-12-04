@@ -111,6 +111,9 @@ export function AppNav() {
             <Link href="/admin/empresa" style={linkStyle("/admin/empresa")}>
               Empresa
             </Link>
+            <Link href="/admin/auditoria" style={linkStyle("/admin/auditoria")}>
+              Auditoría
+            </Link>
             <Link href="/admin/configuracion" style={linkStyle("/admin/configuracion")}>
               Configuración
             </Link>

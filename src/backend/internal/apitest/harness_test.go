@@ -84,7 +84,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	if _, err := pool.Exec(ctx, `
 		TRUNCATE TABLE
-			outbox_envios, resumen_comprobantes, resumenes_diarios,
+			auditoria, outbox_envios, resumen_comprobantes, resumenes_diarios,
 			comprobante_lineas, comprobantes, stock_movimientos,
 			productos_stock, productos, series_correlativos, clientes, usuarios,
 			config_catalogo, empresas
@@ -114,7 +114,8 @@ func newHarness(t *testing.T) *harness {
 	clientes := postgres.NewClienteRepository(pool)
 	productos := postgres.NewProductoRepository(pool)
 	configCatalogo := postgres.NewConfigCatalogoRepository(pool)
-	gestion := gestionapp.NewService(empresas, usuarios, series, clientes, productos, productos, configCatalogo)
+	gestion := gestionapp.NewService(empresas, usuarios, series, clientes, productos, productos, configCatalogo).
+		ConAuditoria(postgres.NewAuditoriaRepository(pool))
 	sessions := redisadapter.NewSessionStore(redisClient, time.Hour)
 	uow := postgres.NewUnitOfWork(pool)
 	comprobantes := postgres.NewComprobante()
