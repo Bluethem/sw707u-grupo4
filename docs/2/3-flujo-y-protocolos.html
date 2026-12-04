@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlowFacture por dentro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Documento del repo (docs/2). Una columna de lectura (max 1080px): el diagrama animado y su trama son la pieza central; luego tablas de referencia. Funciona sin Internet (fuentes de respaldo del sistema). */
+:root {
+  color-scheme: light;
+  --bg: #f3f5f7; --surface: #ffffff; --sunk: #e8ecf0;
+  --fg: #14212e; --muted: #5a6876; --line: #c9d1d9;
+  --accent: #0b6e8a; --accent-soft: #d5ecf2;
+  --sunat: #b4402f;
+  --ok: #1d7a46; --ok-soft: #dcf0e3;
+  --warn: #9a6200; --warn-soft: #f7ebd2;
+  --bad: #b3261e; --bad-soft: #f7dcda;
+  --na: #5a6876; --na-soft: #e8ecf0;
+  --code-bg: #0f1b26; --code-fg: #d9e4ee; --code-dim: #7f93a6; --code-key: #7cc6dc;
+  --f-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e151c; --surface: #16212b; --sunk: #1d2a36; --fg: #e3eaf0; --muted: #93a3b2; --line: #2e3d4a;
+  --accent: #4fb7d4; --accent-soft: #163847; --sunat: #e3826f;
+  --ok: #5cc98a; --ok-soft: #173826; --warn: #e0b056; --warn-soft: #3a2e12; --bad: #ef7f76; --bad-soft: #3d1c1a;
+  --na: #93a3b2; --na-soft: #1d2a36;
+  --code-bg: #091018; --code-fg: #d9e4ee; --code-dim: #6f8496; --code-key: #7cc6dc;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e151c; --surface: #16212b; --sunk: #1d2a36; --fg: #e3eaf0; --muted: #93a3b2; --line: #2e3d4a;
+  --accent: #4fb7d4; --accent-soft: #163847; --sunat: #e3826f;
+  --ok: #5cc98a; --ok-soft: #173826; --warn: #e0b056; --warn-soft: #3a2e12; --bad: #ef7f76; --bad-soft: #3d1c1a;
+  --na: #93a3b2; --na-soft: #1d2a36;
+  --code-bg: #091018; --code-fg: #d9e4ee; --code-dim: #6f8496; --code-key: #7cc6dc;
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 15px; line-height: 1.55; overflow-x: clip; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 56px; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 800; line-height: 1.05; }
+h2 { font-size: 1.6rem; font-weight: 800; }
+h3 { font-size: 1.05rem; font-weight: 700; }
+p { margin: 0; max-width: 68ch; }
+.kicker { font-size: 13px; font-weight: 600; color: var(--accent); }
+code, .mono { font-family: var(--f-mono); font-size: 0.9em; overflow-wrap: anywhere; }
+section { display: grid; gap: 18px; min-width: 0; }
+.head { display: grid; gap: 6px; }
+.lede { color: var(--muted); font-size: 1.05rem; }
+header.top { display: grid; gap: 14px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: 13px; }
+.meta b { color: var(--fg); font-weight: 600; }
+nav.toc { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; }
+nav.toc a { color: var(--accent); text-decoration: none; }
+nav.toc a:hover { text-decoration: underline; }
+
+/* ---------- Flujo animado ---------- */
+.stage { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.diagram { overflow-x: auto; border-bottom: 1px solid var(--line); background:
+  radial-gradient(circle, var(--line) 1px, transparent 1.2px) 0 0 / 22px 22px, var(--surface); }
+.diagram svg { display: block; width: 100%; min-width: 680px; height: auto; color: var(--fg); }
+.node rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; transition: stroke .3s, fill .3s; }
+.node .nm { font-family: var(--f-display); font-weight: 700; font-size: 14px; fill: var(--fg); }
+.node .sub { font-family: var(--f-mono); font-size: 10.5px; fill: var(--muted); }
+.node.on rect { stroke: var(--accent); stroke-width: 2.5; fill: var(--accent-soft); }
+.node.sunat rect { stroke-dasharray: 5 4; }
+.node.sunat.on rect { stroke: var(--sunat); }
+.sim .node.sunat rect { stroke-dasharray: none; }
+.sim .node.sunat.on rect { stroke: var(--accent); }
+.edge { fill: none; stroke: var(--line); stroke-width: 2; transition: stroke .3s; }
+.edge.on { stroke: var(--accent); stroke-width: 3; }
+.edge.sunat-edge.on { stroke: var(--sunat); }
+.sim .edge.sunat-edge.on { stroke: var(--accent); }
+.elabel { font-family: var(--f-mono); font-size: 10.5px; fill: var(--muted); }
+.elabel.on { fill: var(--accent); font-weight: 500; }
+.boundary { fill: none; stroke: var(--muted); stroke-dasharray: 2 5; stroke-width: 1; opacity: .7; }
+.blabel { font-family: var(--f-mono); font-size: 10px; fill: var(--muted); letter-spacing: .06em; }
+.packet { fill: var(--accent); }
+.packet.sunat { fill: var(--sunat); }
+.packet-ring { fill: none; stroke: var(--accent); stroke-width: 2; opacity: .35; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--sunk); }
+button { font: 500 13px var(--f-body); color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; min-height: 34px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); min-width: 92px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; min-height: 32px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.seglabel { font-size: 12.5px; color: var(--muted); }
+.steps { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.steps button { width: 32px; padding: 6px 0; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.steps button[aria-current="step"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.progress { height: 3px; background: var(--line); }
+.progress i { display: block; height: 100%; width: 0; background: var(--accent); }
+
+.panel { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.panel .explain { padding: 20px; display: grid; gap: 12px; align-content: start; }
+.panel .frame { background: var(--code-bg); color: var(--code-fg); padding: 16px 18px; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.frame .ftitle { font-family: var(--f-mono); font-size: 11px; color: var(--code-dim); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.frame pre { margin: 0; font: 12.5px/1.6 var(--f-mono); white-space: pre; overflow-x: auto; }
+.frame .k { color: var(--code-key); } .frame .d { color: var(--code-dim); }
+.stepno { font-family: var(--f-mono); color: var(--accent); font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 500 11.5px var(--f-mono); padding: 3px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.chip.ext { background: var(--bad-soft); color: var(--sunat); }
+.note { font-size: 13px; color: var(--muted); border-left: 3px solid var(--line); padding-left: 10px; }
+.fix { font-size: 13px; border-left: 3px solid var(--ok); padding-left: 10px; }
+@media (max-width: 760px) { .panel { grid-template-columns: 1fr; } .steps { margin-left: 0; } }
+
+/* ---------- Tablas ---------- */
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: 13.5px; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 12px var(--f-body); color: var(--muted); background: var(--sunk); }
+tr:last-child td { border-bottom: 0; }
+td.num { font-variant-numeric: tabular-nums; font-family: var(--f-mono); white-space: nowrap; }
+.pill { display: inline-block; font: 600 11px var(--f-mono); padding: 2px 8px; border-radius: 4px; white-space: nowrap; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.mid { background: var(--warn-soft); color: var(--warn); }
+.pill.no { background: var(--bad-soft); color: var(--bad); }
+.pill.na { background: var(--na-soft); color: var(--na); }
+
+/* ---------- Cobertura ---------- */
+.cov { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.covcard { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 10px; }
+.bar { display: flex; height: 14px; border-radius: 3px; overflow: hidden; background: var(--sunk); }
+.bar span { display: block; height: 100%; }
+.bar .b-ok { background: var(--ok); } .bar .b-mid { background: var(--warn); } .bar .b-no { background: var(--bad); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+/* ---------- Semanas 14-15 ---------- */
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.rows { display: grid; gap: 0; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.row:first-child { border-top: 0; }
+.row small { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; }
+.guion { display: grid; gap: 8px; margin: 0; padding-left: 22px; font-size: 14px; }
+.guion li::marker { font-family: var(--f-mono); color: var(--muted); }
+.guion b { font-weight: 600; }
+
+/* ---------- Pendientes ---------- */
+.todo { display: grid; gap: 10px; counter-reset: t; margin: 0; padding: 0; list-style: none; }
+.todo li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: start; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.todo li::before { counter-increment: t; content: counter(t, decimal-leading-zero); font: 600 13px var(--f-mono); color: var(--muted); padding-top: 2px; }
+.todo .what { display: grid; gap: 4px; min-width: 0; }
+.todo .what p { color: var(--muted); font-size: 13.5px; }
+@media (max-width: 560px) { .todo li { grid-template-columns: 28px minmax(0,1fr); } .todo li .pill { grid-column: 2; justify-self: start; } }
+
+figure { margin: 0; display: grid; gap: 10px; }
+figcaption { font-size: 13px; color: var(--muted); max-width: 80ch; }
+.statefig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; padding: 8px; }
+.statefig svg { display: block; width: 100%; min-width: 640px; height: auto; color: var(--fg); }
+.st rect { fill: var(--surface); stroke: currentColor; stroke-width: 1.4; }
+.st text { font: 600 12px var(--f-mono); fill: currentColor; }
+.tr { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.trl { font: 10.5px var(--f-mono); fill: var(--muted); }
+footer { font-size: 13px; color: var(--muted); display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 18px; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <span class="kicker">SW707 · Grupo 4 · actualizado el 4 de diciembre de 2026</span>
+  <h1>FlowFacture por dentro</h1>
+  <p class="lede">Cómo viaja una boleta desde la caja hasta SUNAT (o hasta el simulador local): qué componente habla con cuál, por qué protocolo y con qué trama exacta. Después, qué exige el proyecto integrador, cómo quedan las semanas 14 y 15 y qué falta.</p>
+  <div class="meta"><span><b>API</b> Go · net/http</span><span><b>Worker</b> Go · outbox</span><span><b>Web</b> Next.js 15</span><span><b>Datos</b> PostgreSQL 16 · Redis 7</span><span><b>Externo</b> SUNAT beta o simulador (SOAP)</span><span><b>Pruebas</b> 215 en verde</span></div>
+  <nav class="toc" aria-label="Secciones"><a href="#flujo">Flujo de una venta</a><a href="#protocolos">Protocolos y formatos</a><a href="#requerimientos">Rúbrica</a><a href="#semanas">Semanas 14 y 15</a><a href="#pendientes">Pendientes</a></nav>
+</header>
+
+<!-- ================= FLUJO ================= -->
+<section id="flujo" aria-labelledby="h-flujo">
+  <div class="head">
+    <span class="kicker">1 · Flujo de una venta</span>
+    <h2 id="h-flujo">De la caja al CDR en nueve pasos</h2>
+    <p class="lede">Ejemplo: la cajera vende 2 unidades de un producto gravado a S/ 118.00 c/u y se emite la boleta <code>B001-43</code> por S/ 236.00. Use ▶ o los números para recorrer los pasos, y el selector para ver el envío a SUNAT beta o al simulador local. La trama de la derecha es lo que viaja por el cable.</p>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="diagram">
+      <svg id="flow" viewBox="0 0 960 430" role="img" aria-label="Arquitectura de FlowFacture: el navegador habla HTTP con la API; la API usa Redis para sesiones, PostgreSQL para datos y la cola outbox, y un almacenamiento de archivos; el Worker toma trabajos de PostgreSQL, lee el XML del almacenamiento y lo envía por SOAP a SUNAT o al simulador local.">
+        <rect class="boundary" x="270" y="12" width="470" height="406" rx="12"/>
+        <text class="blabel" x="284" y="410">RED INTERNA DOCKER COMPOSE</text>
+        <text class="blabel" id="b-ext" x="795" y="300">INTERNET · TLS</text>
+
+        <path id="e-web-api" class="edge" d="M180,215 L300,215"/>
+        <path id="e-api-redis" class="edge" d="M375,180 L375,100"/>
+        <path id="e-api-pg" class="edge" d="M375,250 L375,320"/>
+        <path id="e-api-sto" class="edge" d="M450,215 L560,215"/>
+        <path id="e-wk-pg" class="edge" d="M560,355 L450,355"/>
+        <path id="e-wk-sto" class="edge" d="M635,320 L635,250"/>
+        <path id="e-wk-sunat" class="edge sunat-edge" d="M710,355 L800,355"/>
+
+        <text id="l-web-api" class="elabel" x="240" y="205" text-anchor="middle">HTTP · JSON</text>
+        <text class="elabel" x="240" y="236" text-anchor="middle">:8080</text>
+        <text id="l-api-redis" class="elabel" x="384" y="144">RESP · :6379</text>
+        <text id="l-api-pg" class="elabel" x="384" y="290">pgx · :5432</text>
+        <text id="l-api-sto" class="elabel" x="505" y="205" text-anchor="middle">archivos</text>
+        <text id="l-wk-pg" class="elabel" x="505" y="345" text-anchor="middle">SKIP LOCKED</text>
+        <text id="l-wk-sto" class="elabel" x="644" y="290">lee .xml</text>
+        <text id="l-wk-sunat" class="elabel" x="755" y="345" text-anchor="middle">SOAP</text>
+        <text id="l-wk-sunat2" class="elabel" x="755" y="374" text-anchor="middle">HTTPS</text>
+
+        <g class="node" id="n-web"><rect x="30" y="180" width="150" height="70" rx="8"/><text class="nm" x="105" y="210" text-anchor="middle">Caja / Admin</text><text class="sub" x="105" y="230" text-anchor="middle">Next.js · navegador</text></g>
+        <g class="node" id="n-api"><rect x="300" y="180" width="150" height="70" rx="8"/><text class="nm" x="375" y="210" text-anchor="middle">API</text><text class="sub" x="375" y="230" text-anchor="middle">Go · cmd/api</text></g>
+        <g class="node" id="n-redis"><rect x="300" y="30" width="150" height="70" rx="8"/><text class="nm" x="375" y="60" text-anchor="middle">Redis</text><text class="sub" x="375" y="80" text-anchor="middle">sesiones · TTL 8h</text></g>
+        <g class="node" id="n-pg"><rect x="300" y="320" width="150" height="70" rx="8"/><text class="nm" x="375" y="348" text-anchor="middle">PostgreSQL</text><text class="sub" x="375" y="368" text-anchor="middle">comprobantes</text><text class="sub" x="375" y="381" text-anchor="middle">outbox_envios</text></g>
+        <g class="node" id="n-sto"><rect x="560" y="180" width="150" height="70" rx="8"/><text class="nm" x="635" y="210" text-anchor="middle">Storage</text><text class="sub" x="635" y="230" text-anchor="middle">/data/blobs</text></g>
+        <g class="node" id="n-wk"><rect x="560" y="320" width="150" height="70" rx="8"/><text class="nm" x="635" y="350" text-anchor="middle">Worker</text><text class="sub" x="635" y="370" text-anchor="middle">Go · cmd/worker</text></g>
+        <g class="node sunat" id="n-sunat"><rect x="800" y="320" width="150" height="70" rx="8"/><text class="nm" id="n-sunat-nm" x="875" y="350" text-anchor="middle">SUNAT</text><text class="sub" id="n-sunat-sub" x="875" y="370" text-anchor="middle">billService (beta)</text></g>
+
+        <circle id="ring" class="packet-ring" r="11" cx="-50" cy="-50"/>
+        <circle id="pkt" class="packet" r="6" cx="-50" cy="-50"/>
+      </svg>
+    </div>
+    <div class="controls">
+      <button id="prev" type="button" aria-label="Paso anterior">◀</button>
+      <button id="play" type="button" class="primary">▶ Animar</button>
+      <button id="next" type="button" aria-label="Paso siguiente">Siguiente ▶</button>
+      <span class="seglabel">Destino</span>
+      <div class="seg" role="group" aria-label="Destino del envío">
+        <button type="button" id="d-beta" aria-pressed="true">SUNAT beta</button>
+        <button type="button" id="d-sim" aria-pressed="false">Simulador local</button>
+      </div>
+      <div class="steps" id="stepbtns" role="group" aria-label="Ir al paso"></div>
+    </div>
+    <div class="progress"><i id="prog"></i></div>
+    <div class="panel" aria-live="polite">
+      <div class="explain">
+        <span class="stepno" id="s-no"></span>
+        <h3 id="s-title"></h3>
+        <p id="s-text"></p>
+        <div class="chips" id="s-chips"></div>
+        <p class="note" id="s-note"></p>
+        <p class="fix" id="s-fix" hidden></p>
+      </div>
+      <div class="frame">
+        <div class="ftitle"><span id="f-title"></span><span id="f-fmt"></span></div>
+        <pre id="f-body"></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PROTOCOLOS ================= -->
+<section id="protocolos" aria-labelledby="h-proto">
+  <div class="head">
+    <span class="kicker">2 · Protocolos y formatos</span>
+    <h2 id="h-proto">Qué viaja por cada enlace</h2>
+    <p class="lede">Entre los módulos internos no hay HTTP: la API y el Worker son el mismo código Go y se coordinan solo a través de PostgreSQL (tabla <code>outbox_envios</code>). El único enlace hacia afuera es SUNAT. Para pruebas, ese enlace se cambia por el simulador sin tocar el código, con <code>SUNAT_WS_URL</code>.</p>
+  </div>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Enlace</th><th>Protocolo / transporte</th><th>Formato de la trama</th><th>Autenticación y garantías</th></tr></thead>
+      <tbody>
+        <tr><td><b>Navegador → API</b></td><td>HTTP/1.1 REST sobre TCP :8080, unas 40 rutas bajo <code>/api/v1</code></td><td>JSON UTF-8 (montos como texto decimal, <code>"236.00"</code>). Descargas: PDF, XML, CDR; CSV en reportes; Excel en carga masiva</td><td><code>Authorization: Bearer</code> con token opaco · <code>Idempotency-Key</code> obligatorio al emitir · precio y afectación verificados contra el catálogo (409 si difieren) · CORS por lista · cuerpo máx. 1 MB</td></tr>
+        <tr><td><b>API → Redis</b></td><td>RESP sobre TCP :6379</td><td>Clave <code>session:&lt;token&gt;</code>, valor JSON <code>{user_id, empresa_id, rol}</code></td><td>TTL 8 h. La API no guarda estado y escala horizontalmente</td></tr>
+        <tr><td><b>API / Worker → PostgreSQL</b></td><td>Protocolo wire de PostgreSQL (pgx) sobre TCP :5432</td><td>SQL parametrizado; la tabla <code>outbox_envios</code> funciona como cola</td><td>Transacción ACID: correlativo + stock + comprobante + outbox juntos. Filtro <code>empresa_id</code> en cada consulta</td></tr>
+        <tr><td><b>API / Worker → Storage</b></td><td>Sistema de archivos (volumen Docker <code>blobs</code>)</td><td><code>&lt;id&gt;.xml</code> firmado · <code>&lt;id&gt;.pdf</code> · <code>&lt;id&gt;.cdr</code> (el ZIP de SUNAT, tal cual)</td><td>Si falta el XML, el Worker lo regenera desde la BD; nunca envía un relleno</td></tr>
+        <tr><td><b>Worker → SUNAT</b></td><td>SOAP 1.1 sobre HTTPS · <code>POST billService</code> · <code>sendBill</code></td><td>Sobre SOAP con <code>&lt;contentFile&gt;</code> = ZIP en Base64 que contiene <code>RUC-TT-SERIE-NUM.xml</code></td><td>WS-Security <code>UsernameToken</code> (RUC + usuario SOL) y Basic Auth · timeout 60 s · un envío cada 30 s en beta; si coinciden dos, se reprograma sin gastar intento</td></tr>
+        <tr><td><b>Worker → Simulador</b> (pruebas)</td><td>Mismo SOAP 1.1 sobre HTTP · <code>sunat-sim:8090/billService</code></td><td>Idéntico al de SUNAT</td><td>Verifica usuario, nombre del ZIP, firma XMLDSig, RUC, número, totales y reenvíos. Inyecta latencia y caídas 503 (<code>SIM_TASA_FALLA</code>). <code>GET /estado</code> muestra el historial</td></tr>
+        <tr><td><b>SUNAT → Worker</b></td><td>HTTP 200 con el CDR, o <code>soap:Fault</code> (excepción)</td><td><code>&lt;applicationResponse&gt;</code> = ZIP Base64 con <code>R-…xml</code> (UBL ApplicationResponse)</td><td>Se descomprime y se lee <code>ResponseCode</code>: 0 → ACEPTADO; otro → RECHAZADO. Sin código → error reintentable. Red caída → backoff 2ⁿ</td></tr>
+        <tr><td><b>Documento CPE</b></td><td>(contenido, no transporte)</td><td>UBL 2.1 <code>Invoice</code>, CustomizationID 2.0, catálogos SUNAT 01, 05, 06, 07, 16, 51</td><td>XMLDSig enveloped · C14N 1.0 · RSA-SHA256 · certificado PKCS#12 · firma en <code>ext:ExtensionContent</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure>
+    <div class="statefig">
+      <svg viewBox="0 0 900 220" role="img" aria-label="Estados del comprobante: PENDIENTE pasa a ENVIADO; ENVIADO termina en ACEPTADO, OBSERVADO o RECHAZADO; un ACEPTADO puede pasar a PENDIENTE_BAJA y luego a ANULADA; un admin puede reenviar devolviendo a PENDIENTE.">
+        <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <g class="st"><rect x="20" y="90" width="120" height="40" rx="6"/><text x="80" y="115" text-anchor="middle">PENDIENTE</text></g>
+        <g class="st"><rect x="210" y="90" width="120" height="40" rx="6"/><text x="270" y="115" text-anchor="middle">ENVIADO</text></g>
+        <g class="st"><rect x="420" y="20" width="120" height="40" rx="6"/><text x="480" y="45" text-anchor="middle">ACEPTADO</text></g>
+        <g class="st"><rect x="420" y="90" width="120" height="40" rx="6"/><text x="480" y="115" text-anchor="middle">OBSERVADO</text></g>
+        <g class="st"><rect x="420" y="160" width="120" height="40" rx="6"/><text x="480" y="185" text-anchor="middle">RECHAZADO</text></g>
+        <g class="st"><rect x="610" y="20" width="140" height="40" rx="6"/><text x="680" y="45" text-anchor="middle">PENDIENTE_BAJA</text></g>
+        <g class="st"><rect x="790" y="20" width="96" height="40" rx="6"/><text x="838" y="45" text-anchor="middle">ANULADA</text></g>
+        <path class="tr" d="M140,110 L208,110" marker-end="url(#ah2)"/><text class="trl" x="174" y="102" text-anchor="middle">worker</text>
+        <path class="tr" d="M330,104 L418,44" marker-end="url(#ah2)"/><text class="trl" x="356" y="64">CDR 0</text>
+        <path class="tr" d="M330,110 L418,110" marker-end="url(#ah2)"/><text class="trl" x="374" y="102" text-anchor="middle">obs.</text>
+        <path class="tr" d="M330,116 L418,176" marker-end="url(#ah2)"/><text class="trl" x="356" y="166">rechazo</text>
+        <path class="tr" d="M540,40 L608,40" marker-end="url(#ah2)"/><text class="trl" x="574" y="32" text-anchor="middle">baja</text>
+        <path class="tr" d="M750,40 L788,40" marker-end="url(#ah2)"/>
+        <path class="tr" d="M420,190 C250,215 110,200 82,132" marker-end="url(#ah2)" stroke-dasharray="4 4"/><text class="trl" x="200" y="206">reenviar (admin)</text>
+      </svg>
+    </div>
+    <figcaption>Estados del comprobante (<code>domain/comprobante.go</code>). Las flechas son las transiciones que el negocio permite, pero <b>el código todavía no las hace cumplir</b>: <code>UpdateEstado</code> escribe el estado nuevo sin comprobar el anterior. Además, una excepción de SUNAT (por ejemplo, clave SOL incorrecta) hoy termina en RECHAZADO, cuando debería poder reintentarse tras corregir la causa.</figcaption>
+  </figure>
+</section>
+
+<!-- ================= REQUERIMIENTOS ================= -->
+<section id="requerimientos" aria-labelledby="h-req">
+  <div class="head">
+    <span class="kicker">3 · Requerimientos del proyecto integrador</span>
+    <h2 id="h-req">Qué cumple frente a la rúbrica</h2>
+    <p class="lede">Criterios y pesos del enunciado <code>proyecto_integrador_sw707.md</code>. Estado verificado el 4 de diciembre de 2026: compila, <code>go vet</code> limpio, 215 pruebas en verde (unitarias, integración y E2E con PostgreSQL y Redis reales) y el flujo completo probado con Docker contra el simulador.</p>
+  </div>
+
+  <div class="cov">
+    <div class="covcard">
+      <h3>Etapa I · Examen parcial (v1.0)</h3>
+      <div class="bar" role="img" aria-label="Parcial: 60% del peso cumplido, 40% parcial, 0% ausente"><span class="b-ok" style="width:60%"></span><span class="b-mid" style="width:40%"></span></div>
+      <div class="legend"><span><i style="background:var(--ok)"></i>Cumplido 60 %</span><span><i style="background:var(--warn)"></i>Parcial 40 %</span><span><i style="background:var(--bad)"></i>Ausente 0 %</span></div>
+    </div>
+    <div class="covcard">
+      <h3>Etapa II · Examen final (v2.0)</h3>
+      <div class="bar" role="img" aria-label="Final: 30% del peso cumplido, 50% parcial, 20% ausente"><span class="b-ok" style="width:30%"></span><span class="b-mid" style="width:50%"></span><span class="b-no" style="width:20%"></span></div>
+      <div class="legend"><span><i style="background:var(--ok)"></i>Cumplido 30 %</span><span><i style="background:var(--warn)"></i>Parcial 50 %</span><span><i style="background:var(--bad)"></i>Ausente 20 %</span></div>
+    </div>
+  </div>
+  <p class="note">El porcentaje es la suma de pesos de la rúbrica según el estado de cada criterio; no es una nota estimada.</p>
+
+  <h3>Etapa I · Unidades 1–2</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Criterio</th><th>Peso</th><th>Estado</th><th>Evidencia en el código</th></tr></thead>
+    <tbody>
+      <tr><td>Dependencias y reúso</td><td class="num">10 %</td><td><span class="pill mid">Parcial</span></td><td><code>go.mod</code> y <code>pnpm-lock</code> limpios. <code>govulncheck</code>: 16 vulnerabilidades que afectan al código (12 en <code>excelize</code>); <code>pnpm audit</code>: 9 (1 crítica). Go 1.22 sin soporte. Falta el escaneo en CI.</td></tr>
+      <tr><td>Problemas de runtime</td><td class="num">10 %</td><td><span class="pill ok">Cumplido</span></td><td>Carrera en stock, correlativos duplicados, doble emisión por reintento, caída de SUNAT; documentados en el informe.</td></tr>
+      <tr><td>Design by Contract</td><td class="num">15 %</td><td><span class="pill mid">Parcial</span></td><td>Precondiciones en <code>Emitir</code>, <code>ValidarIdentificacion</code> y <code>ubl.Generar</code>. Faltan postcondiciones (<code>Total = ValorVenta + IGV</code>) e invariantes explícitos.</td></tr>
+      <tr><td>Programación defensiva</td><td class="num">10 %</td><td><span class="pill ok">Cumplido</span></td><td><code>MaxBytesReader</code> 1 MB, DNI/RUC, precio y afectación contra el catálogo, <code>decimal</code>. Pendiente: límite en la carga masiva (<code>gosec G120</code>).</td></tr>
+      <tr><td>Errores y excepciones</td><td class="num">15 %</td><td><span class="pill ok">Cumplido</span></td><td>Errores centinela del dominio mapeados con <code>errors.Is</code> a HTTP. Mejorable: mapeo repetido por handler; excepción y rechazo de SUNAT se confunden.</td></tr>
+      <tr><td>Concurrencia</td><td class="num">15 %</td><td><span class="pill mid">Parcial</span></td><td><code>UPDATE … WHERE cantidad &gt;= n</code>, correlativo por bloqueo de fila, outbox con <code>SKIP LOCKED</code>. Falta prueba de "N cajeros, última unidad"; riesgo de deadlock por orden de líneas.</td></tr>
+      <tr><td>Tolerancia a fallas</td><td class="num">15 %</td><td><span class="pill ok">Cumplido</span></td><td>Outbox transaccional, backoff, idempotencia, timeout, ritmo local, regeneración del XML. <b>Prueba de caos con el simulador:</b> con 50 % de caídas, 6 de 6 boletas aceptadas.</td></tr>
+      <tr><td>Pruebas</td><td class="num">5 %</td><td><span class="pill ok">Cumplido</span></td><td>215 pruebas; cobertura 64,6 % de sentencias. El CI unitario solo cubre 3 paquetes y no usa <code>-race</code>; sin pruebas de frontend.</td></tr>
+      <tr><td>Código y documentación</td><td class="num">5 %</td><td><span class="pill ok">Cumplido</span></td><td>README, CHANGELOG, 5 ADRs, C4, informe y este documento.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Etapa II · Unidades 3–4</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Criterio</th><th>Peso</th><th>Estado</th><th>Evidencia en el código</th></tr></thead>
+    <tbody>
+      <tr><td>Estados y tablas</td><td class="num">10 %</td><td><span class="pill mid">Parcial</span></td><td>Enum de estados y tablas (<code>config_catalogo</code>, tributos UBL, códigos del simulador). Falta la tabla de transiciones aplicada.</td></tr>
+      <tr><td>Configuración e i18n</td><td class="num">5 %</td><td><span class="pill mid">Parcial</span></td><td>Config externalizada; selector Fake / beta / simulador por variables. Solo un flag real (<code>SUNAT_ALLOW_PRODUCTION</code>); i18n sin justificar.</td></tr>
+      <tr><td>API / distribución</td><td class="num">10 %</td><td><span class="pill ok">Cumplido</span></td><td>REST, outbox como mensajería, SOAP a SUNAT. Falta publicar OpenAPI.</td></tr>
+      <tr><td>Contenedores</td><td class="num">5 %</td><td><span class="pill ok">Cumplido</span></td><td>Dockerfile multi-stage; compose con healthchecks; override <code>docker-compose.sunat-sim.yml</code>.</td></tr>
+      <tr><td>Observabilidad</td><td class="num">10 %</td><td><span class="pill no">Ausente</span></td><td>Solo <code>log.Printf</code> (y <code>/estado</code> del simulador). Sin logs JSON, correlation-ID, <code>/metrics</code> ni trazas.</td></tr>
+      <tr><td>Profiling y rendimiento</td><td class="num">10 %</td><td><span class="pill no">Ausente</span></td><td>Sin <code>Benchmark*</code>, <code>pprof</code> ni prueba de carga. El simulador permite hacer k6 sin tocar SUNAT.</td></tr>
+      <tr><td>Refactorización</td><td class="num">15 %</td><td><span class="pill mid">Parcial</span></td><td>Lo documentado son correcciones. Smells sin tratar: <code>gestion/app/service.go</code> (God Service), <code>httpapi/api.go</code>, mapeo de errores duplicado.</td></tr>
+      <tr><td>Mantenimiento</td><td class="num">10 %</td><td><span class="pill ok">Cumplido</span></td><td>Informe §11 y, en este ciclo, 7 correctivos, 3 adaptativos, 3 perfectivos y pruebas preventivas.</td></tr>
+      <tr><td>Ingeniería reversa</td><td class="num">10 %</td><td><span class="pill mid">Parcial</span></td><td>C4 y ADRs a mano. Falta recuperar desde el código: complejidad, acoplamiento, grafo de paquetes y ERD.</td></tr>
+      <tr><td>Reingeniería (incluye legacy)</td><td class="num">10 %</td><td><span class="pill mid">Parcial</span></td><td><b>Fuerte:</b> adaptador SUNAT Fake → cliente real → simulador detrás del mismo puerto (Strangler Fig). Falta <code>legacy/</code> con pruebas de caracterización.</td></tr>
+      <tr><td>Pruebas y evidencia</td><td class="num">3 %</td><td><span class="pill ok">Cumplido</span></td><td>Suite en verde; pruebas nuevas de firma, CDR, simulador y ritmo.</td></tr>
+      <tr><td>Documentación y calidad</td><td class="num">2 %</td><td><span class="pill ok">Cumplido</span></td><td>CHANGELOG al día. Falta ESLint en el frontend.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ================= SEMANAS 14-15 ================= -->
+<section id="semanas" aria-labelledby="h-sem">
+  <div class="head">
+    <span class="kicker">4 · Semanas 14 y 15</span>
+    <h2 id="h-sem">CI/CD y reingeniería con IA: qué hay y cómo contarlo</h2>
+    <p class="lede">Semana 14 está a medias: hay pruebas en contenedores efímeros, pero no hay quality gates. Semana 15 tiene la reingeniería más fuerte del proyecto, pero falta la ingeniería inversa con herramientas. MLOps no aplica y hay que justificarlo. Detalle y plan: <code>PROYECTO/DIAGNOSTICO_LLM/SEMANAS_14_15_COBERTURA_Y_PLAN.md</code>.</p>
+  </div>
+  <div class="two">
+    <div class="card">
+      <h3>Semana 14 · Motor de la evolución</h3>
+      <div class="rows">
+        <div class="row"><span>Build y pruebas en CI (runner efímero)</span><span class="pill mid">Parcial</span><small>3 workflows con PostgreSQL y Redis; el unitario cubre 3 paquetes.</small></div>
+        <div class="row"><span>Análisis estático y linters</span><span class="pill no">No</span><small>staticcheck: 3 avisos. ESLint sin configurar.</small></div>
+        <div class="row"><span>SAST</span><span class="pill no">No</span><small>gosec: 7 hallazgos (5 medios).</small></div>
+        <div class="row"><span>Escaneo de CVE</span><span class="pill no">No</span><small>16 en backend, 9 en frontend.</small></div>
+        <div class="row"><span>Gate de cobertura</span><span class="pill no">No</span><small>Línea base medida: 64,6 %.</small></div>
+        <div class="row"><span>Publicación de imágenes y CD</span><span class="pill no">No</span><small>Despliegue manual en VPS.</small></div>
+        <div class="row"><span>Trunk-based y feature flags</span><span class="pill no">No</span><small>Rama local de semanas, sin protección de main.</small></div>
+        <div class="row"><span>Entorno reproducible</span><span class="pill ok">Sí</span><small>compose, dev-local.ps1 y ahora el entorno con simulador.</small></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Semana 15 · Arqueología, reingeniería y MLOps</h3>
+      <div class="rows">
+        <div class="row"><span>Reingeniería incremental (Strangler Fig)</span><span class="pill ok">Sí</span><small>SunatGateway: Fake → cliente real → simulador, por configuración.</small></div>
+        <div class="row"><span>Mantenimiento ISO/IEC 14764</span><span class="pill ok">Sí</span><small>Cambios del ciclo clasificados.</small></div>
+        <div class="row"><span>LLM como analista, humano en el circuito</span><span class="pill mid">Falta mostrarlo</span><small>9 hallazgos, cada uno con su prueba (C1, CDR en ZIP, ritmo…).</small></div>
+        <div class="row"><span>Ingeniería inversa con herramientas</span><span class="pill no">No</span><small>Plan: cmd/arqueologia con go/ast, grafo de paquetes y ERD.</small></div>
+        <div class="row"><span>Legacy y pruebas de caracterización</span><span class="pill no">No</span><small>Plan: legacy/ y golden files de UBL y JSON.</small></div>
+        <div class="row"><span>MLOps (DVC, MLflow, drift)</span><span class="pill na">No aplica</span><small>Sin modelo de ML; justificar (§9) y ofrecer monitor de deriva de métricas de negocio.</small></div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Guion sugerido (7–8 minutos de la exposición final)</h3>
+    <ol class="guion">
+      <li><b>Pipeline como cadena de montaje:</b> build → test → lint → SAST → CVE → cobertura → imagen, con lo que había y lo agregado.</li>
+      <li><b>Un PR rechazado en vivo</b> por una dependencia vulnerable o por bajar la cobertura.</li>
+      <li><b>Métricas antes y después:</b> CVE, hallazgos de gosec, cobertura.</li>
+      <li><b>Entorno efímero con caos:</b> compose con el simulador, <code>SIM_TASA_FALLA=0.5</code>, las boletas terminan aceptadas.</li>
+      <li><b>Arqueología:</b> ranking de complejidad y grafo de paquetes; el God Service antes y después.</li>
+      <li><b>Strangler Fig:</b> un puerto, tres implementaciones intercambiables.</li>
+      <li><b>La IA sugiere, la prueba valida:</b> tabla hallazgo → prueba → tipo de mantenimiento.</li>
+      <li><b>MLOps:</b> por qué no aplica y qué evidencia equivalente se entrega.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ================= PENDIENTES ================= -->
+<section id="pendientes" aria-labelledby="h-todo">
+  <div class="head">
+    <span class="kicker">5 · Lo que falta cubrir</span>
+    <h2 id="h-todo">Pendientes, por puntos que asegura</h2>
+    <p class="lede">Ordenados por peso en la rúbrica final y por riesgo. Lo necesario para producción está en <code>PROYECTO/DIAGNOSTICO_LLM/MEJORAS_Y_ARQUITECTURA_PRODUCCION.md</code>.</p>
+  </div>
+  <ol class="todo">
+    <li><div class="what"><h3>Commitear y llevar a main</h3><p>Más de 30 archivos sin commitear en <code>feat/m7-sunat-real</code>, que existe solo en una PC. Commits temáticos, PR y <code>.gitattributes</code> para los finales de línea.</p></div><span class="pill no">Urgente</span></li>
+    <li><div class="what"><h3>Pipeline con quality gates (semana 14)</h3><p>staticcheck, gosec, govulncheck, cobertura ≥ línea base, ESLint, tsc, pnpm audit, Trivy y publicación en GHCR. Protección de main.</p></div><span class="pill mid">Varios criterios</span></li>
+    <li><div class="what"><h3>Actualizar dependencias vulnerables</h3><p>Go con soporte; <code>excelize</code>, <code>x/text</code>, <code>pgx</code>, <code>goxmldsig</code> y <code>next</code>. Límite en la carga masiva.</p></div><span class="pill mid">Dependencias</span></li>
+    <li><div class="what"><h3>Excepción no es rechazo</h3><p>Un <code>soap:Fault</code> (clave SOL, formato) debe poder reintentarse tras corregir; solo un CDR con código de rechazo pasa a RECHAZADO. Guardar código, mensaje y CDR del rechazo.</p></div><span class="pill no">Producción</span></li>
+    <li><div class="what"><h3>Máquina de estados con transiciones guardadas</h3><p>Tabla de transiciones en el dominio y <code>UPDATE … WHERE estado = ANY($origenes)</code>.</p></div><span class="pill mid">Estados 10 %</span></li>
+    <li><div class="what"><h3>Observabilidad</h3><p><code>log/slog</code> en JSON, <code>X-Request-ID</code> propagado al outbox, <code>/metrics</code> y alertas de outbox y plazos.</p></div><span class="pill no">10 %</span></li>
+    <li><div class="what"><h3>Rendimiento medido</h3><p>Benchmarks de cálculo, UBL y firma; k6 contra la API con el simulador; baseline → cuello de botella → mejora.</p></div><span class="pill no">10 %</span></li>
+    <li><div class="what"><h3>Arqueología y refactorización medida (semana 15)</h3><p><code>cmd/arqueologia</code> con go/ast, legacy/ con golden tests, Extract Class del God Service con métricas antes y después.</p></div><span class="pill mid">35 %</span></li>
+    <li><div class="what"><h3>Credenciales por empresa (ADR-004)</h3><p>Certificado y clave SOL cifrados por empresa y estrategia de emisión por empresa (directo, OSE, simulador).</p></div><span class="pill no">Producción</span></li>
+    <li><div class="what"><h3>Resumen, baja y consulta de CDR reales</h3><p><code>sendSummary</code>, <code>getStatus</code> y <code>getStatusCdr</code>; rescate de trabajos en <code>processing</code>. Decidir el canal de las boletas.</p></div><span class="pill ok">Producto</span></li>
+    <li><div class="what"><h3>Un envío real a SUNAT beta</h3><p>Con el certificado generado por <code>sunat-sim -generar-certificado</code>, una factura y una boleta. Es lo único del flujo que no se probó contra SUNAT.</p></div><span class="pill ok">Validación</span></li>
+  </ol>
+</section>
+
+<footer>
+  <span>Fuentes: código de <code>sw707u-grupo4</code> (rama <code>feat/m7-sunat-real</code>), corrida de pruebas y Docker del 4 de diciembre de 2026, y el enunciado del curso.</span>
+  <span>Documentos complementarios en <code>PROYECTO/DIAGNOSTICO_LLM/</code>: diagnóstico de pruebas, semanas 14 y 15, y mejoras para producción.</span>
+</footer>
+
+</div>
+
+<script>
+{
+  const E = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // resalta comentarios, claves JSON y etiquetas XML en la trama
+  const hl = src => E(src)
+    .replace(/(^|\n)(\s*(?:--|→|←)[^\n]*)/g, '$1<span class="d">$2</span>')
+    .replace(/"([a-z_]+)":/g, '<span class="k">"$1"</span>:')
+    .replace(/(&lt;\/?)([\w:]+)/g, '$1<span class="k">$2</span>');
+
+  const DEST = {
+    beta: { nm: "SUNAT", sub: "billService (beta)", l2: "HTTPS", ext: "INTERNET · TLS", host: "e-beta.sunat.gob.pe", path: "/ol-ti-itcpfegem-beta/billService", user: "20100070970MODDATOS", sunat: true,
+      chips7: ["SOAP 1.1", "HTTPS/TLS", "WS-Security", "timeout 60 s"],
+      note7: "Beta pide pocas solicitudes: el cliente espera 30 s entre envíos (SUNAT_MIN_INTERVAL). Si dos ventas coinciden, la segunda se reprograma sin gastar intento." },
+    sim: { nm: "Simulador SUNAT", sub: "sunat-sim :8090", l2: "HTTP", ext: "CONTENEDOR sunat-sim", host: "sunat-sim:8090", path: "/billService", user: "20100070970SIMULADOR", sunat: false,
+      chips7: ["SOAP 1.1", "mismo contrato", "firma verificada", "caos SIM_TASA_FALLA"],
+      note7: "El simulador valida usuario, nombre del ZIP, firma XMLDSig, RUC, número, totales y reenvíos. Con SIM_TASA_FALLA=0.5 se inyectan caídas 503: en la prueba, 6 de 6 boletas terminaron aceptadas." }
+  };
+  let dest = "beta";
+
+  const STEPS = [
+    { title: "Inicio de sesión", nodes: ["n-web","n-api","n-pg","n-redis"],
+      path: [["e-web-api",1],["e-api-pg",1],["e-api-pg",-1],["e-api-redis",1],["e-api-redis",-1],["e-web-api",-1]],
+      text: "La API busca al usuario en PostgreSQL, compara la contraseña con su hash bcrypt y crea un token opaco aleatorio. La sesión vive en Redis, no en la API.",
+      chips: ["HTTP/1.1 POST","JSON","RESP SET … EX","bcrypt cost 10"],
+      note: "Token opaco, no JWT: cerrar sesión es borrar la clave en Redis.",
+      ft: "Navegador ⇄ API ⇄ Redis", ff: "HTTP + JSON · RESP",
+      frame: 'POST /api/v1/auth/login HTTP/1.1\nHost: localhost:8080\nContent-Type: application/json\n\n{"email":"cajero@demo.pe","password":"••••••••"}\n\n→ Redis (RESP sobre TCP :6379)\nSET session:9f2c41…e1 \'{"user_id":"u7","empresa_id":"e1","rol":"cajero"}\' EX 28800\n\n← HTTP/1.1 200 OK\n{"token":"9f2c41…e1"}' },
+
+    { title: "La caja envía la venta", nodes: ["n-web","n-api","n-redis"],
+      path: [["e-web-api",1],["e-api-redis",1],["e-api-redis",-1]],
+      text: "El POS manda el carrito con un Idempotency-Key único por intento de venta. La API recupera la sesión desde Redis para saber la empresa y el rol; el empresa_id nunca viene del cliente.",
+      chips: ["HTTP/1.1 POST","Bearer token","Idempotency-Key","JSON ≤ 1 MB"],
+      note: "Si la red se corta y la caja reintenta con la misma clave, la API devuelve el mismo comprobante sin cobrar dos veces.",
+      fix: "Corrección C1: el precio y la afectación se comparan con el catálogo; si no coinciden, 409 y no se emite.",
+      ft: "Navegador → API", ff: "application/json",
+      frame: 'POST /api/v1/comprobantes HTTP/1.1\nAuthorization: Bearer 9f2c41…e1\nIdempotency-Key: caja1-20261204-0042\nContent-Type: application/json\n\n{\n  "tipo": "boleta",\n  "serie": "B001",\n  "cliente": {"tipo_doc":"DNI","numero":"45678912","razon_social":"Ana Quispe"},\n  "lineas": [\n    {"producto_id":"p1","cantidad":2,\n     "precio_unitario":"118.00","afectacion":"gravado"}\n  ]\n}\n\n→ Redis\nGET session:9f2c41…e1' },
+
+    { title: "Una transacción para todo", nodes: ["n-api","n-pg"],
+      path: [["e-api-pg",1],["e-api-pg",-1]],
+      text: "Correlativo, stock, comprobante, líneas y trabajo en la cola se escriben en la misma transacción. Si falta stock, se revierte todo y no se pierde ningún número de serie.",
+      chips: ["PostgreSQL wire","pgx","ACID","bloqueo de fila"],
+      note: "El UPDATE condicionado impide vender la última unidad dos veces aunque dos cajas compren a la vez.",
+      ft: "API → PostgreSQL :5432", ff: "SQL parametrizado",
+      frame: 'BEGIN;\n-- correlativo: el UPDATE bloquea la fila de la serie\nUPDATE series_correlativos SET siguiente = siguiente + 1\n WHERE empresa_id=$1 AND tipo=\'boleta\' AND serie=\'B001\'\n RETURNING siguiente - 1;                 -- 43\n-- stock: falla si no alcanza\nUPDATE productos_stock SET cantidad = cantidad - 2\n WHERE empresa_id=$1 AND producto_id=\'p1\' AND cantidad >= 2;\nINSERT INTO comprobantes (… serie, numero, estado, total)\n VALUES (… \'B001\', 43, \'PENDIENTE\', 236.00);\nINSERT INTO comprobante_lineas (… codigo, descripcion, unidad, …);\nINSERT INTO outbox_envios (comprobante_id, tipo_trabajo)\n VALUES ($id, \'envio_comprobante\');   -- estado pending\nCOMMIT;' },
+
+    { title: "XML firmado, PDF y respuesta", nodes: ["n-api","n-sto","n-web"],
+      path: [["e-api-sto",1],["e-web-api",-1]],
+      text: "Tras el commit, la API genera el UBL 2.1, lo firma con el certificado .pfx y guarda el XML y el PDF. La caja recibe 201 al instante, sin esperar a SUNAT.",
+      chips: ["UBL 2.1","XMLDSig RSA-SHA256","C14N 1.0","HTTP 201"],
+      note: "Si falla la firma o el guardado, la venta sigue siendo válida: se registra la causa y el Worker regenera el XML después.",
+      ft: "API → Storage · API → Navegador", ff: "XML UBL · JSON",
+      frame: '<Invoice xmlns="urn:oasis:…:Invoice-2" xmlns:cac="…" xmlns:cbc="…" xmlns:ext="…">\n  <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent>\n    <ds:Signature Id="SignatureSP"> … RSA-SHA256 … X509 … </ds:Signature>\n  </ext:ExtensionContent></ext:UBLExtension></ext:UBLExtensions>\n  <cbc:UBLVersionID>2.1</cbc:UBLVersionID>\n  <cbc:ID>B001-43</cbc:ID>\n  <cbc:IssueDate>2026-12-04</cbc:IssueDate>\n  <cbc:InvoiceTypeCode listID="0101">03</cbc:InvoiceTypeCode>\n  …\n  <cbc:PayableAmount currencyID="PEN">236.00</cbc:PayableAmount>\n</Invoice>\n→ /data/blobs/<id>.xml   /data/blobs/<id>.pdf\n\n← HTTP/1.1 201 Created\n{"serie":"B001","numero":43,"estado":"PENDIENTE",\n "valor_venta":"200.00","igv":"36.00","total":"236.00"}' },
+
+    { title: "El Worker toma el trabajo", nodes: ["n-wk","n-pg"],
+      path: [["e-wk-pg",1],["e-wk-pg",-1]],
+      text: "Cada segundo el Worker reclama hasta 10 trabajos pendientes. SKIP LOCKED hace que dos Workers en paralelo nunca tomen el mismo trabajo.",
+      chips: ["polling 1 s","FOR UPDATE SKIP LOCKED","lote 10"],
+      note: "No hay broker de mensajes: la cola es una tabla, por eso emitir y encolar son atómicos.",
+      ft: "Worker → PostgreSQL", ff: "SQL",
+      frame: 'WITH cte AS (\n  SELECT id FROM outbox_envios\n  WHERE estado = \'pending\' AND disponible_en <= now()\n  ORDER BY id\n  FOR UPDATE SKIP LOCKED\n  LIMIT 10\n)\nUPDATE outbox_envios o\n   SET estado = \'processing\', actualizado_en = now()\n  FROM cte WHERE o.id = cte.id\nRETURNING o.id, o.comprobante_id, o.tipo_trabajo, o.intentos, …;' },
+
+    { title: "Prepara el envío", nodes: ["n-wk","n-sto","n-pg"],
+      path: [["e-wk-sto",1],["e-wk-sto",-1],["e-wk-pg",1]],
+      text: "Lee el XML firmado del storage (o lo regenera desde la BD), marca el comprobante como ENVIADO y empaqueta el XML en un ZIP con el nombre que exige SUNAT.",
+      chips: ["ZIP","Base64","RUC-TT-SERIE-NUM"],
+      note: "Si el XML trae la marca de firma falsa (modo sin certificado), el envío se corta antes de salir.",
+      ft: "Worker: empaquetado", ff: "ZIP → Base64",
+      frame: '← /data/blobs/<id>.xml   (XML firmado)\n→ UPDATE comprobantes SET estado=\'ENVIADO\' WHERE id=$1\n\nnombre:  20100070970-03-B001-43.zip\n         └─ 20100070970-03-B001-43.xml\n                RUC        │  │    └ número\n                           │  └ serie\n                           └ tipo (03 boleta, 01 factura)\n\ncontentFile = base64(zip)\n  UEsDBBQACAgIAAAAAAAAAAAAAAAAAAAAAAAbAAAAMjAxMDAwNzA5NzAt…' },
+
+    { title: "sendBill", nodes: ["n-wk","n-sunat"], ext: true,
+      path: [["e-wk-sunat",1]],
+      text: "El Worker envía un sobre SOAP 1.1. Las credenciales SOL van en la cabecera WS-Security y el comprobante viaja dentro de contentFile.",
+      chips: null, note: null,
+      ft: "Worker → billService", ff: "text/xml; charset=utf-8",
+      frame: 'POST {PATH} HTTP/1.1\nHost: {HOST}\nContent-Type: text/xml; charset=utf-8\nSOAPAction: ""\n\n<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"\n                  xmlns:ser="http://service.sunat.gob.pe" xmlns:wsse="…">\n  <soapenv:Header><wsse:Security><wsse:UsernameToken>\n    <wsse:Username>{USER}</wsse:Username>\n    <wsse:Password>••••••</wsse:Password>\n  </wsse:UsernameToken></wsse:Security></soapenv:Header>\n  <soapenv:Body><ser:sendBill>\n    <fileName>20100070970-03-B001-43.zip</fileName>\n    <contentFile>UEsDBBQACAgI…</contentFile>\n  </ser:sendBill></soapenv:Body>\n</soapenv:Envelope>' },
+
+    { title: "CDR: la constancia de recepción", nodes: ["n-sunat","n-wk","n-sto","n-pg"], ext: true,
+      path: [["e-wk-sunat",-1],["e-wk-sto",1],["e-wk-pg",1]],
+      text: "La respuesta trae el CDR comprimido. El Worker lo descomprime y lee ResponseCode: 0 significa aceptado; guarda el ZIP como constancia, pasa el comprobante a ACEPTADO y cierra el trabajo.",
+      chips: ["applicationResponse","ZIP Base64","ResponseCode","backoff 2ⁿ"],
+      note: "Si no hay respuesta, el trabajo vuelve a pending con espera 2ⁿ × base (tope 60×) y se marca failed tras 5 intentos. Un admin puede reenviarlo.",
+      fix: "Corregido el 4 de diciembre: antes el ZIP no se descomprimía y cualquier respuesta, incluso un rechazo, quedaba como ACEPTADO.",
+      ft: "billService → Worker", ff: "SOAP · CDR UBL",
+      frame: '← HTTP/1.1 200 OK\n<soap-env:Envelope …><soap-env:Body><br:sendBillResponse>\n  <applicationResponse>UEsDBBQAAgAIA…</applicationResponse>\n</br:sendBillResponse></soap-env:Body></soap-env:Envelope>\n\nunzip → R-20100070970-03-B001-43.xml\n<ar:ApplicationResponse …>\n  <cac:DocumentResponse><cac:Response>\n    <cbc:ResponseCode>0</cbc:ResponseCode>\n    <cbc:Description>La Boleta numero B001-43, ha sido aceptada</cbc:Description>\n  </cac:Response></cac:DocumentResponse>\n</ar:ApplicationResponse>\n\n→ /data/blobs/<id>.cdr   (el ZIP original)\n→ UPDATE comprobantes SET estado=\'ACEPTADO\'\n→ UPDATE outbox_envios SET estado=\'done\'' },
+
+    { title: "La caja ve el resultado", nodes: ["n-web","n-api","n-pg"],
+      path: [["e-web-api",1],["e-api-pg",1],["e-api-pg",-1],["e-web-api",-1]],
+      text: "La pantalla del comprobante consulta cada 3 segundos mientras el estado sea PENDIENTE o ENVIADO. Al llegar a ACEPTADO se habilitan PDF, XML y CDR.",
+      chips: ["polling 3 s","HTTP GET","application/pdf","application/xml"],
+      note: "El cliente final puede consultar su comprobante sin cuenta en /api/v1/publico/consulta.",
+      ft: "Navegador ⇄ API", ff: "JSON · PDF · XML",
+      frame: 'GET /api/v1/comprobantes/<id> HTTP/1.1\nAuthorization: Bearer 9f2c41…e1\n\n← 200 OK\n{"serie":"B001","numero":43,"estado":"ACEPTADO",\n "lineas":[{"codigo":"P1","descripcion":"Gaseosa 1.5 L",\n            "unidad":"NIU","cantidad":2,"total":"236.00"}]}\n\nGET /api/v1/comprobantes/<id>/pdf  → 200 application/pdf\nGET /api/v1/comprobantes/<id>/xml  → 200 application/xml\nGET /api/v1/comprobantes/<id>/cdr  → 200 (ZIP del CDR)' }
+  ];
+
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const $ = id => document.getElementById(id);
+  const pkt = $("pkt"), ring = $("ring"), prog = $("prog"), btns = $("stepbtns");
+  let cur = 0, playing = false, raf = 0, timer = 0;
+  const SEG_MS = 900, HOLD_MS = 2600;
+
+  STEPS.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = i + 1; b.setAttribute("aria-label", "Paso " + (i + 1) + ": " + s.title);
+    b.addEventListener("click", () => { stop(); show(i); });
+    btns.appendChild(b);
+  });
+
+  const setOn = (sel, on) => document.querySelectorAll(sel).forEach(el => el.classList.toggle("on", on));
+
+  function render(i) {
+    const s = STEPS[i], d = DEST[dest], ext = s.ext && d.sunat;
+    setOn(".node", false); setOn(".edge", false); setOn(".elabel", false);
+    s.nodes.forEach(n => $(n).classList.add("on"));
+    s.path.forEach(p => { $(p[0]).classList.add("on"); const l = $(p[0].replace("e-", "l-")); if (l) l.classList.add("on"); });
+    $("s-no").textContent = "Paso " + (i + 1) + " de " + STEPS.length;
+    $("s-title").textContent = i === 6 ? "sendBill a " + d.nm : s.title;
+    $("s-text").textContent = s.text;
+    $("s-note").textContent = i === 6 ? d.note7 : s.note;
+    $("s-fix").hidden = !s.fix; $("s-fix").textContent = s.fix || "";
+    const chips = i === 6 ? d.chips7 : s.chips;
+    $("s-chips").innerHTML = chips.map(c => '<span class="chip' + (ext ? " ext" : "") + '">' + E(c) + "</span>").join("");
+    $("f-title").textContent = s.ft.replace("billService", d.nm === "SUNAT" ? "SUNAT billService" : d.nm);
+    $("f-fmt").textContent = s.ff;
+    $("f-body").innerHTML = hl(s.frame.replace("{HOST}", d.host).replace("{PATH}", d.path).replace("{USER}", d.user));
+    pkt.classList.toggle("sunat", !!ext);
+    ring.style.stroke = ext ? "var(--sunat)" : "";
+    Array.from(btns.children).forEach((b, j) => j === i ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current"));
+    prog.style.width = ((i + 1) / STEPS.length * 100) + "%";
+  }
+
+  function setDest(k) {
+    dest = k;
+    const d = DEST[k];
+    $("stage").classList.toggle("sim", k === "sim");
+    $("n-sunat-nm").textContent = d.nm; $("n-sunat-sub").textContent = d.sub;
+    $("l-wk-sunat2").textContent = d.l2; $("b-ext").textContent = d.ext;
+    $("d-beta").setAttribute("aria-pressed", String(k === "beta"));
+    $("d-sim").setAttribute("aria-pressed", String(k === "sim"));
+    render(cur);
+  }
+
+  const place = pt => { pkt.setAttribute("cx", pt.x); pkt.setAttribute("cy", pt.y); ring.setAttribute("cx", pt.x); ring.setAttribute("cy", pt.y); };
+
+  function animate(i, done) {
+    cancelAnimationFrame(raf);
+    const segs = STEPS[i].path;
+    if (reduce) { const last = segs[segs.length - 1], el = $(last[0]); place(el.getPointAtLength(last[1] > 0 ? el.getTotalLength() : 0)); if (done) done(); return; }
+    let k = 0, t0 = null;
+    const frame = ts => {
+      if (t0 === null) t0 = ts;
+      const u = Math.min(1, (ts - t0) / SEG_MS), seg = segs[k], el = $(seg[0]), L = el.getTotalLength();
+      const e = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      place(el.getPointAtLength(seg[1] > 0 ? e * L : (1 - e) * L));
+      ring.setAttribute("r", 9 + 5 * Math.sin(u * Math.PI));
+      if (u < 1) { raf = requestAnimationFrame(frame); return; }
+      k++; t0 = null;
+      if (k < segs.length) raf = requestAnimationFrame(frame); else if (done) done();
+    };
+    raf = requestAnimationFrame(frame);
+  }
+
+  function show(i) {
+    cur = (i + STEPS.length) % STEPS.length;
+    render(cur);
+    animate(cur, () => { if (playing) timer = setTimeout(() => show(cur + 1), HOLD_MS); });
+  }
+  function stop() { playing = false; clearTimeout(timer); $("play").textContent = "▶ Animar"; }
+
+  $("play").addEventListener("click", () => { if (playing) stop(); else { playing = true; $("play").textContent = "❚❚ Pausa"; clearTimeout(timer); show(cur); } });
+  $("next").addEventListener("click", () => { stop(); show(cur + 1); });
+  $("prev").addEventListener("click", () => { stop(); show(cur - 1); });
+  $("d-beta").addEventListener("click", () => setDest("beta"));
+  $("d-sim").addEventListener("click", () => setDest("sim"));
+
+  render(0);
+  animate(0);
+  if (!reduce) { playing = true; $("play").textContent = "❚❚ Pausa"; timer = setTimeout(() => show(1), HOLD_MS + SEG_MS * STEPS[0].path.length); }
+}
+</script>
+</body>
+</html>

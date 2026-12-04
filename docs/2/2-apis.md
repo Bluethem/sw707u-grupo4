@@ -76,9 +76,11 @@ Crear, listar y actualizar usuarios de la empresa.
 
 Series de facturación (`boleta` / `factura`).
 
+`GET` lo puede usar **cualquier usuario autenticado** (el cajero elige la serie al emitir); `POST` y `PATCH` siguen siendo solo admin.
+
 `POST`: `tipo`, `serie`, `siguiente`.
 
-`PATCH`: `tipo`, `serie`; opcionales `siguiente`, `activa`.
+`PATCH`: `tipo`, `serie`; opcionales `siguiente`, `activa`. `siguiente` debe ser mayor al último número ya emitido en la serie (si no, `400`).
 
 ---
 
@@ -189,6 +191,7 @@ Header obligatorio: `Idempotency-Key`.
 
 - `tipo`: `boleta` \| `factura`.
 - Misma `Idempotency-Key` → mismo comprobante, HTTP `200`; primera vez `201`.
+- `precio_unitario` (con IGV) y `afectacion` deben ser **los del catálogo**; si no coinciden → `409` (`precio o afectacion no coinciden con el catalogo`) sin emitir ni descontar stock. El cliente debe recargar el producto.
 - Encola outbox `envio_comprobante` (worker M6).
 
 Estados: `PENDIENTE`, `ENVIADO`, `ACEPTADO`, `OBSERVADO`, `RECHAZADO`, `ANULADA`, `PENDIENTE_BAJA`.
