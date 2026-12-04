@@ -79,6 +79,15 @@ Consulta / actualiza datos de la empresa del token.
 
 `PATCH` (campos opcionales): `ruc`, `razon_social`, `domicilio_fiscal`, `regimen`, `activa`.
 
+Las dos respuestas incluyen `ruc_editable` (`false` cuando la empresa ya emitió comprobantes).
+
+Reglas:
+
+- `regimen` debe ser `general`, `mype`, `especial` o `rus` → si no, `400`.
+- Si se envía `domicilio_fiscal`, no puede quedar vacío → `400`.
+- `activa: false` → `409`: desactivar la propia empresa dejaría a todos sus usuarios fuera sin forma de volver.
+- Cambiar el `ruc` cuando ya hay comprobantes emitidos → `409`: los PDF y XML se regeneran con los datos vigentes de la empresa y quedarían a nombre de otro contribuyente.
+
 ### `POST /api/v1/usuarios` / `GET /api/v1/usuarios` / `PATCH /api/v1/usuarios`
 
 Crear, listar y actualizar usuarios de la empresa.

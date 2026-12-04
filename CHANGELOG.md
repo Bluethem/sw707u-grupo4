@@ -10,6 +10,7 @@ y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de 
 ### Added
 
 - **Pantalla `/admin/usuarios`** (solo administrador, enlace "Usuarios" en el menú): lista con búsqueda, filtro por rol e inactivos; crear usuario con contraseña temporal generada; editar nombre, correo y rol; restablecer contraseña; desactivar (con confirmación) y reactivar. La fila propia aparece marcada "(tú)" y no permite desactivarse ni cambiarse el rol.
+- **Pantalla `/admin/empresa`:** el administrador edita la razón social, el domicilio fiscal y el régimen tributario. El RUC se valida con su dígito verificador y se bloquea en pantalla después de la primera emisión. `GET`/`PATCH /api/v1/empresas/me` devuelven `ruc_editable`.
 - **Pantalla `/cuenta` (Mi cuenta)** para cajeros y administradores. Se abre desde el nombre en el menú. Permite cambiar el propio nombre y la contraseña (pide la actual y la confirmación). API nueva: `PATCH /api/v1/auth/me` y `POST /api/v1/auth/password`.
 - **Cierre de sesiones al cambiar la contraseña:** las sesiones de Redis se indexan por usuario (`user_sessions:<id>`). Cambiar la propia contraseña cierra las demás sesiones, y si un administrador restablece la de alguien, se cierran todas las de esa persona.
 - Pruebas de caracterización de la API de usuarios (`apitest/usuarios_caracterizacion_test.go`) y de las reglas nuevas (`usuarios_reglas_test.go`, `gestion/domain/usuario_test.go`).
@@ -36,6 +37,9 @@ y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de 
 
 ### Fixed
 
+- **El RUC ya no se puede cambiar después de emitir comprobantes** (`409`). Antes sí se podía, y los PDF/XML de comprobantes ya emitidos (que se regeneran con los datos actuales de la empresa) quedaban con otro RUC.
+- **Una empresa ya no puede desactivarse a sí misma** (`409`). Antes `PATCH /empresas/me {"activa": false}` dejaba a todos sus usuarios sin poder entrar y sin nadie que pudiera revertirlo.
+- `regimen` solo acepta `general`, `mype`, `especial` o `rus`, y el domicilio fiscal no puede quedar vacío.
 - **Una empresa ya no puede quedarse sin administrador.** Antes `PATCH /api/v1/usuarios` permitía degradar o desactivar al único administrador, y dos administradores podían degradarse entre sí al mismo tiempo. Ahora responde `409` y el cambio se hace con bloqueo de filas.
 - Un administrador ya no puede desactivarse ni quitarse el rol a sí mismo (`409`).
 - **El worker ya no envía un XML de relleno a SUNAT.** Antes, si el XML firmado no estaba en el storage, enviaba `<comprobante id="..."/>`. Ahora:

@@ -232,7 +232,7 @@ func (a *API) obtenerEmpresa(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, empresaResponse(empresa))
+	writeEmpresaAdmin(w, r, a, empresa)
 }
 
 func (a *API) actualizarEmpresa(w http.ResponseWriter, r *http.Request) {
@@ -255,7 +255,7 @@ func (a *API) actualizarEmpresa(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, empresaResponse(empresa))
+	writeEmpresaAdmin(w, r, a, empresa)
 }
 
 func (a *API) crearSerie(w http.ResponseWriter, r *http.Request) {
@@ -309,6 +309,19 @@ func (a *API) actualizarSerie(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, serieResponse(serie))
+}
+
+// writeEmpresaAdmin responde la empresa con lo que la pantalla de edición
+// necesita saber: si el RUC todavía se puede corregir.
+func writeEmpresaAdmin(w http.ResponseWriter, r *http.Request, a *API, empresa gestiondomain.Empresa) {
+	editable, err := a.gestion.RUCEditable(r.Context(), empresa.ID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	response := empresaResponse(empresa)
+	response["ruc_editable"] = editable
+	writeJSON(w, http.StatusOK, response)
 }
 
 func empresaResponse(empresa gestiondomain.Empresa) map[string]any {

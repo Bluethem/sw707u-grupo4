@@ -14,6 +14,8 @@ type EmpresaRepository interface {
 	Crear(context.Context, domain.Empresa) (domain.Empresa, error)
 	Obtener(context.Context, string) (domain.Empresa, error)
 	Actualizar(context.Context, domain.Empresa) (domain.Empresa, error)
+	// TieneComprobantes indica si la empresa ya emitió algún comprobante.
+	TieneComprobantes(context.Context, string) (bool, error)
 }
 
 type SerieRepository interface {
@@ -211,6 +213,12 @@ func (s *Service) ObtenerEmpresa(ctx context.Context, empresaID string) (domain.
 	return s.empresas.Obtener(ctx, empresaID)
 }
 
+// RUCEditable indica si el RUC todavía se puede corregir (sin comprobantes).
+func (s *Service) RUCEditable(ctx context.Context, empresaID string) (bool, error) {
+	tiene, err := s.empresas.TieneComprobantes(ctx, empresaID)
+	return !tiene, err
+}
+
 type ActualizarEmpresaInput struct {
 	RUC             *string
 	RazonSocial     *string
@@ -220,10 +228,11 @@ type ActualizarEmpresaInput struct {
 }
 
 func (s *Service) ActualizarEmpresaMe(ctx context.Context, empresaID string, input ActualizarEmpresaInput) (domain.Empresa, error) {
-	empresa, err := s.ObtenerEmpresa(ctx, empresaID)
+	actual, err := s.ObtenerEmpresa(ctx, empresaID)
 	if err != nil {
 		return domain.Empresa{}, err
 	}
+	empresa := actual
 	if input.RUC != nil {
 		empresa.RUC = strings.TrimSpace(*input.RUC)
 	}
@@ -239,7 +248,13 @@ func (s *Service) ActualizarEmpresaMe(ctx context.Context, empresaID string, inp
 	if input.Activa != nil {
 		empresa.Activa = *input.Activa
 	}
-	if err := domain.ValidarEmpresa(empresa); err != nil {
+	tieneComprobantes := false
+	if empresa.RUC != actual.RUC {
+		if tieneComprobantes, err = s.empresas.TieneComprobantes(ctx, empresaID); err != nil {
+			return domain.Empresa{}, err
+		}
+	}
+	if err := domain.ValidarCambioEmpresa(actual, empresa, tieneComprobantes); err != nil {
 		return domain.Empresa{}, err
 	}
 	return s.empresas.Actualizar(ctx, empresa)
