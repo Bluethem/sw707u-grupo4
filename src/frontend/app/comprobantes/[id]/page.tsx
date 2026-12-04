@@ -496,7 +496,18 @@ export default function ComprobanteDetallePage() {
                     {comp.lineas.map((l, i) => (
                       <tr key={`${l.producto_id}-${i}`}>
                         <td style={tdStyle}>
-                          <span style={{ fontFamily: "monospace", fontSize: "12px" }}>{l.producto_id}</span>
+                          {l.descripcion ? (
+                            <>
+                              {l.descripcion}
+                              {l.codigo ? (
+                                <span style={{ display: "block", fontFamily: "monospace", fontSize: "11px", color: "var(--color-warm-gray)" }}>
+                                  {l.codigo}
+                                </span>
+                              ) : null}
+                            </>
+                          ) : (
+                            <span style={{ fontFamily: "monospace", fontSize: "12px" }}>{l.producto_id}</span>
+                          )}
                         </td>
                         <td style={tdStyle}>{l.cantidad}</td>
                         <td style={{ ...tdStyle, textAlign: "right" }}>{formatMoneyDecimal(l.precio_unitario)}</td>
