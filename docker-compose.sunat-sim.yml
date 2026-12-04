@@ -1,0 +1,58 @@
+# Entorno de pruebas SIN SUNAT: la API firma con un certificado de prueba y el
+# worker envía por SOAP a un simulador local de billService.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.sunat-sim.yml up --build
+#
+# - El certificado de prueba se crea una sola vez en ./data/certs/simulador.pfx.
+# - Historial y estadísticas del simulador: http://localhost:8090/estado
+# - Para probar resiliencia: SIM_TASA_FALLA=0.3 (30 % de respuestas HTTP 503)
+#   y SIM_LATENCIA=2s.
+# - Los CDR del simulador no tienen validez tributaria.
+
+x-sunat-sim-build: &sunat-sim-build
+  context: ./src/backend
+  args:
+    CMD_PATH: ./cmd/sunat-sim
+
+x-sunat-cliente: &sunat-cliente
+  SUNAT_RUC: ${SEED_RUC:-20100070970}   # debe ser el RUC de la empresa emisora
+  SUNAT_SOL_USER: SIMULADOR
+  SUNAT_SOL_PASSWORD: simulador
+  SUNAT_CERT_PATH: /certs/simulador.pfx
+  SUNAT_CERT_PASSWORD: simulador
+  SUNAT_ENV: beta
+  SUNAT_WS_URL: http://sunat-sim:8090/billService
+  SUNAT_MIN_INTERVAL: 1s
+
+services:
+  sunat-sim-cert:
+    build: *sunat-sim-build
+    command: ["-generar-certificado", "/certs/simulador.pfx", "-password", "simulador"]
+    volumes:
+      - ${SUNAT_CERT_HOST_DIR:-./data/certs}:/certs
+    restart: "no"
+
+  sunat-sim:
+    build: *sunat-sim-build
+    environment:
+      SIM_ADDR: ":8090"
+      SIM_SOL_USER: SIMULADOR
+      SIM_SOL_PASSWORD: simulador
+      SIM_LATENCIA: ${SIM_LATENCIA:-300ms}
+      SIM_TASA_FALLA: ${SIM_TASA_FALLA:-0}
+    ports:
+      - "127.0.0.1:8090:8090"
+
+  api:
+    environment: *sunat-cliente
+    depends_on:
+      sunat-sim-cert:
+        condition: service_completed_successfully
+
+  worker:
+    environment: *sunat-cliente
+    depends_on:
+      sunat-sim-cert:
+        condition: service_completed_successfully
+      sunat-sim:
+        condition: service_started
