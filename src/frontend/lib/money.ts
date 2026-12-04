@@ -22,18 +22,24 @@ export function previewLineSubtotal(line: SaleLinePreview): number {
   return roundMoney(line.cantidad * line.precioUnitario);
 }
 
-/** Client-side totals aligned to 18% IGV on gravado base (valor venta = base gravada). */
+/**
+ * Client-side totals, mirroring the backend (domain.CalcularLinea): catalog
+ * prices INCLUDE IGV. For a gravado line the IGV is extracted
+ * (valor = total / 1.18); exonerado/inafecto lines add their full amount to
+ * valor venta and total with no IGV.
+ */
 export function previewSaleTotals(lines: SaleLinePreview[]): SaleTotalsPreview {
   let valorVenta = 0;
+  let igv = 0;
+  let total = 0;
   for (const line of lines) {
-    if (line.gravado) {
-      valorVenta += previewLineSubtotal(line);
-    }
+    const lineTotal = previewLineSubtotal(line);
+    const lineValor = line.gravado ? roundMoney(lineTotal / (1 + IGV_RATE)) : lineTotal;
+    valorVenta += lineValor;
+    igv += lineTotal - lineValor;
+    total += lineTotal;
   }
-  valorVenta = roundMoney(valorVenta);
-  const igv = roundMoney(valorVenta * IGV_RATE);
-  const total = roundMoney(valorVenta + igv);
-  return { valorVenta, igv, total };
+  return { valorVenta: roundMoney(valorVenta), igv: roundMoney(igv), total: roundMoney(total) };
 }
 
 export function formatMoney(amount: number, currency = "PEN"): string {

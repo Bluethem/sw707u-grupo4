@@ -17,8 +17,11 @@ type comprobanteAPI struct {
 	Estado         string `json:"estado"`
 	IdempotencyKey string `json:"idempotency_key"`
 	Lineas         []struct {
-		ProductoID string `json:"producto_id"`
-		Cantidad   int64  `json:"cantidad"`
+		ProductoID  string `json:"producto_id"`
+		Codigo      string `json:"codigo"`
+		Descripcion string `json:"descripcion"`
+		Unidad      string `json:"unidad"`
+		Cantidad    int64  `json:"cantidad"`
 	} `json:"lineas"`
 }
 
@@ -59,6 +62,10 @@ func TestAPI_Emitir_OK(t *testing.T) {
 	}
 	if got.Lineas[0].ProductoID != "p1" || got.Lineas[0].Cantidad != 2 {
 		t.Fatalf("linea inesperada: %+v", got.Lineas[0])
+	}
+	// La línea guarda una copia del producto al emitir (migración 000008).
+	if l := got.Lineas[0]; l.Codigo != "P1" || l.Descripcion != "Producto emision test" || l.Unidad != "NIU" {
+		t.Fatalf("copia del producto en la linea: %+v", l)
 	}
 	var stock int64
 	if err := h.pool.QueryRow(context.Background(), `
@@ -105,12 +112,12 @@ func TestAPI_Emitir_StockInsuficiente(t *testing.T) {
 	h := newHarness(t)
 	seed := h.SeedEmisionReady(t)
 
-	// Precio bajo para que el total quede bajo el umbral boleta sin documento (700).
+	// Con cliente identificado, para que el umbral de boleta sin documento
+	// (S/ 700) no se cruce y el error sea solo de stock.
 	body := emitirBody(11)
-	body["lineas"] = []map[string]any{{
-		"producto_id": "p1", "cantidad": int64(11),
-		"precio_unitario": "10.00", "afectacion": "gravado",
-	}}
+	body["cliente"] = map[string]string{
+		"tipo_doc": "DNI", "numero": "12345678", "razon_social": "Cliente Stock",
+	}
 	res := h.requestWithHeaders(t, http.MethodPost, "/api/v1/comprobantes", seed.Token,
 		body, map[string]string{"Idempotency-Key": "sin-stock-api"})
 	requireStatus(t, res, http.StatusConflict)
@@ -203,4 +210,37 @@ func TestAPI_ListarComprobantes(t *testing.T) {
 		fmt.Sprintf("/api/v1/comprobantes/%s", emitido.ID), tenantBToken, nil)
 	requireStatus(t, res, http.StatusNotFound)
 	res.Body.Close()
+}
+
+// El precio y la afectacion (que define el IGV) los fija el catalogo: una
+// linea que no coincide se rechaza sin emitir ni tocar el stock.
+func TestAPI_Emitir_RechazaLineaDistintaAlCatalogo(t *testing.T) {
+	h := newHarness(t)
+	seed := h.SeedEmisionReady(t)
+
+	casos := map[string][2]string{
+		"precio":     {"0.10", "gravado"},
+		"afectacion": {"118.00", "exonerado"},
+	}
+	for nombre, c := range casos {
+		body := emitirBody(1)
+		body["lineas"] = []map[string]any{{
+			"producto_id": "p1", "cantidad": int64(1),
+			"precio_unitario": c[0], "afectacion": c[1],
+		}}
+		res := h.requestWithHeaders(t, http.MethodPost, "/api/v1/comprobantes", seed.Token,
+			body, map[string]string{"Idempotency-Key": "catalogo-" + nombre})
+		requireStatus(t, res, http.StatusConflict)
+		res.Body.Close()
+	}
+
+	var comprobantes, stock int
+	if err := h.pool.QueryRow(context.Background(),
+		`SELECT (SELECT count(*) FROM comprobantes), (SELECT cantidad FROM productos_stock WHERE producto_id = 'p1')`,
+	).Scan(&comprobantes, &stock); err != nil {
+		t.Fatal(err)
+	}
+	if comprobantes != 0 || stock != 10 {
+		t.Fatalf("una linea rechazada altero datos: comprobantes=%d stock=%d", comprobantes, stock)
+	}
 }

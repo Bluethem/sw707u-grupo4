@@ -96,7 +96,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/usuarios", admin(api.listarUsuarios))
 	mux.Handle("PATCH /api/v1/usuarios", admin(api.actualizarUsuario))
 	mux.Handle("POST /api/v1/series", admin(api.crearSerie))
-	mux.Handle("GET /api/v1/series", admin(api.listarSeries))
+	// Lectura para cualquier usuario autenticado: el cajero elige la serie al emitir.
+	mux.Handle("GET /api/v1/series", authenticated(http.HandlerFunc(api.listarSeries)))
 	mux.Handle("PATCH /api/v1/series", admin(api.actualizarSerie))
 	mux.Handle("POST /api/v1/productos/carga-masiva/preview", admin(api.previewCargaMasiva))
 	mux.Handle("POST /api/v1/productos/carga-masiva/confirmar", admin(api.confirmarCargaMasiva))

@@ -270,7 +270,9 @@ func comprobanteResponse(c *domain.Comprobante) map[string]any {
 	lineas := make([]map[string]any, 0, len(c.Lineas))
 	for _, linea := range c.Lineas {
 		lineas = append(lineas, map[string]any{
-			"producto_id": linea.ProductoID, "cantidad": linea.Cantidad,
+			"producto_id": linea.ProductoID, "codigo": linea.Codigo,
+			"descripcion": linea.Descripcion, "unidad": linea.Unidad,
+			"cantidad":        linea.Cantidad,
 			"precio_unitario": linea.PrecioUnit, "afectacion": linea.Afectacion,
 			"valor_venta": linea.ValorVenta, "igv": linea.IGV, "total": linea.Total,
 		})
@@ -297,6 +299,8 @@ func writeFacturacionError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, domain.ErrSerieNoEncontrada):
 		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, domain.ErrLineaNoCoincideCatalogo):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrClienteRequerido),
 		errors.Is(err, domain.ErrRUCInvalido),
 		errors.Is(err, domain.ErrLineasVacias),
