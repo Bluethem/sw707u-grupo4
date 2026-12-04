@@ -24,6 +24,8 @@ y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de 
 
 ### Changed
 
+- **Quality gates en CI** (`.github/workflows/quality-gates.yml`): compilación, `go vet`, la suite completa con cobertura mínima del 66 % (`scripts/ci/coverage-gate.sh`; línea base 64,6 % → 66,9 %), `tsc` del frontend y `govulncheck` como chequeo informativo. Las pruebas unitarias incluyen ahora `gestion/domain`.
+- ADR-006: bitácora de auditoría.
 - **Gestión de usuarios extraída del servicio de gestión** (Extract Class): `gestion/app/usuarios.go` y `platform/httpapi/usuarios.go`. `Service.CrearUsuario/ListarUsuarios/ActualizarUsuario` delegan en `Usuarios`.
 - `lookupSession` relee al usuario en PostgreSQL en cada petición: desactivar a un usuario cierra sus sesiones al instante y los cambios de rol se aplican sin volver a entrar.
 
