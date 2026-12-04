@@ -1,8 +1,11 @@
 package sunat_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -84,6 +87,27 @@ func TestClient_Enviar_RateLimit(t *testing.T) {
 	}
 }
 
+func TestClient_Enviar_RechazaXMLConFirmaFake(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+	}))
+	defer srv.Close()
+
+	c := &sunat.Client{
+		Endpoint: srv.URL, RUC: "20123456789", SOLUser: "U", SOLPassword: "p",
+		HTTPClient: srv.Client(),
+	}
+	xml := []byte(`SIGNED:<Invoice><ID>F001-1</ID><InvoiceTypeCode>01</InvoiceTypeCode></Invoice>`)
+	_, err := c.Enviar(context.Background(), "c1", xml)
+	if !errors.Is(err, sunat.ErrXMLSinFirma) {
+		t.Fatalf("err = %v; want ErrXMLSinFirma", err)
+	}
+	if hits != 0 {
+		t.Fatalf("no debía llamar a SUNAT; hits=%d", hits)
+	}
+}
+
 func TestClient_EnviarResumen_NotSupported(t *testing.T) {
 	c := &sunat.Client{}
 	_, err := c.EnviarResumen(context.Background(), "r1", []byte(`{}`))
@@ -122,5 +146,45 @@ func TestNewFromConfig_ProductionBlocked(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+// servidorCDR responde sendBill con el applicationResponse dado (ya en Base64).
+func servidorCDR(t *testing.T, appResponse string) (*httptest.Server, *sunat.Client) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<Envelope><Body><applicationResponse>` + appResponse + `</applicationResponse></Body></Envelope>`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &sunat.Client{Endpoint: srv.URL, RUC: "20123456789", SOLUser: "U", SOLPassword: "p", HTTPClient: srv.Client()}
+}
+
+// SUNAT entrega el CDR dentro de un ZIP. Antes se buscaba ResponseCode en los
+// bytes comprimidos, no se encontraba y todo quedaba como aceptado.
+func TestClient_Enviar_CDRZipConRechazo(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	f, _ := zw.Create("R-20123456789-01-F001-1.xml")
+	_, _ = f.Write([]byte(`<ar:ApplicationResponse xmlns:ar="x" xmlns:cbc="y"><cbc:ResponseCode>2017</cbc:ResponseCode><cbc:Description>El numero de documento de identidad del receptor debe ser RUC</cbc:Description></ar:ApplicationResponse>`))
+	_ = zw.Close()
+
+	_, c := servidorCDR(t, base64.StdEncoding.EncodeToString(buf.Bytes()))
+	res, err := c.Enviar(context.Background(), "c1", []byte(`<Invoice><ID>F001-1</ID><InvoiceTypeCode>01</InvoiceTypeCode></Invoice>`))
+	if err != nil {
+		t.Fatalf("Enviar: %v", err)
+	}
+	if res.Aceptado || res.Codigo != "2017" || !strings.Contains(res.Mensaje, "debe ser RUC") {
+		t.Fatalf("res = %+v; se esperaba rechazo 2017", res)
+	}
+	if !bytes.Equal(res.CDR, buf.Bytes()) {
+		t.Fatal("se debe conservar el CDR original (zip)")
+	}
+}
+
+func TestClient_Enviar_CDRSinResponseCodeEsError(t *testing.T) {
+	_, c := servidorCDR(t, base64.StdEncoding.EncodeToString([]byte(`<ApplicationResponse/>`)))
+	_, err := c.Enviar(context.Background(), "c1", []byte(`<Invoice><ID>F001-1</ID><InvoiceTypeCode>01</InvoiceTypeCode></Invoice>`))
+	if !errors.Is(err, sunat.ErrCDRSinRespuesta) {
+		t.Fatalf("err = %v; want ErrCDRSinRespuesta", err)
 	}
 }

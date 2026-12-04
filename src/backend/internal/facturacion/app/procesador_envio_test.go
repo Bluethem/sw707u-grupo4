@@ -2,9 +2,11 @@ package app_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/firma"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/pdf"
 	postgresadapter "github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/storage"
@@ -26,16 +28,84 @@ func TestCalcularBackoff(t *testing.T) {
 	}
 }
 
+// nuevoProcesador usa un storage distinto al del emisor de las pruebas, así
+// que el XML nunca está guardado: el worker lo regenera con Documentos.
 func nuevoProcesador(gateway *sunat.Fake) *app.ProcesadorEnvio {
 	store := storage.NewFake()
+	p := nuevoProcesadorSinRegenerar(gateway)
+	p.Storage = store
+	p.Documentos = &app.Documentos{
+		Query:   postgresadapter.NewComprobanteQuery(testPool),
+		Storage: store,
+		Firma:   firma.Fake{},
+		Empresa: empresaDesdeBD,
+	}
+	return p
+}
+
+func nuevoProcesadorSinRegenerar(gateway *sunat.Fake) *app.ProcesadorEnvio {
 	return &app.ProcesadorEnvio{
 		Outbox:       postgresadapter.NewOutboxConsumer(testPool),
 		Comprobantes: postgresadapter.NewComprobanteQuery(testPool),
 		Resumenes:    postgresadapter.NewResumenRepository(testPool),
-		Storage:      store,
+		Storage:      storage.NewFake(),
 		Sunat:        gateway,
 		MaxIntentos:  5,
 		BackoffBase:  time.Second,
+	}
+}
+
+func empresaDesdeBD(ctx context.Context, empresaID string) (ruc, razon string, err error) {
+	err = testPool.QueryRow(ctx, `SELECT ruc, razon_social FROM empresas WHERE id = $1`, empresaID).Scan(&ruc, &razon)
+	return ruc, razon, err
+}
+
+// Sin XML firmado no se llama a SUNAT: el trabajo falla con la causa y el
+// comprobante queda PENDIENTE para un reenvío manual.
+func TestWorker_SinXMLFallaSinEnviar(t *testing.T) {
+	seed(t, 10)
+	got, _, err := nuevoEmisor(pdf.Fake{}).Emitir(context.Background(), comando("proc-sin-xml", 1))
+	if err != nil {
+		t.Fatalf("Emitir: %v", err)
+	}
+
+	if err := nuevoProcesadorSinRegenerar(sunat.NewFake(sunat.ModeAccept)).RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+
+	if estado := queryString(t, `SELECT estado FROM comprobantes WHERE id=$1`, got.ID); estado != string(domain.EstadoPendiente) {
+		t.Fatalf("estado = %q; want PENDIENTE (no debía enviarse)", estado)
+	}
+	if outbox := queryString(t, `SELECT estado FROM outbox_envios WHERE comprobante_id=$1`, got.ID); outbox != "failed" {
+		t.Fatalf("outbox = %q; want failed", outbox)
+	}
+	msg := queryString(t, `SELECT ultimo_error FROM outbox_envios WHERE comprobante_id=$1`, got.ID)
+	if !strings.Contains(msg, "xml firmado no disponible") || !strings.Contains(msg, "B001-1") {
+		t.Fatalf("ultimo_error poco claro: %q", msg)
+	}
+}
+
+func TestWorker_RegeneraXMLFaltante(t *testing.T) {
+	seed(t, 10)
+	got, _, err := nuevoEmisor(pdf.Fake{}).Emitir(context.Background(), comando("proc-regen", 1))
+	if err != nil {
+		t.Fatalf("Emitir: %v", err)
+	}
+
+	proc := nuevoProcesador(sunat.NewFake(sunat.ModeAccept))
+	if err := proc.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+
+	if estado := queryString(t, `SELECT estado FROM comprobantes WHERE id=$1`, got.ID); estado != string(domain.EstadoAceptado) {
+		t.Fatalf("estado = %q; want ACEPTADO", estado)
+	}
+	xml, err := proc.Storage.Leer(context.Background(), got.ID+".xml")
+	if err != nil {
+		t.Fatalf("el XML regenerado no quedó guardado: %v", err)
+	}
+	if !strings.Contains(string(xml), "<cbc:Description>Producto test</cbc:Description>") {
+		t.Fatalf("XML sin la descripción del producto:\n%s", xml)
 	}
 }
 

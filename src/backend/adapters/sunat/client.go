@@ -31,8 +31,23 @@ var (
 	reFaultString = regexp.MustCompile(`(?s)<(?:[\w-]+:)?faultstring[^>]*>([^<]+)</(?:[\w-]+:)?faultstring>`)
 )
 
-// ErrRateLimited se devuelve cuando aún no pasó MinInterval (retriable vía outbox).
-var ErrRateLimited = fmt.Errorf("sunat: rate limit local (espere SUNAT_MIN_INTERVAL)")
+// ErrRateLimited se devuelve cuando aún no pasó MinInterval. Envuelve
+// ports.ErrGatewayOcupado: el worker reprograma el trabajo sin gastar intento.
+var ErrRateLimited = fmt.Errorf("sunat: rate limit local (espere SUNAT_MIN_INTERVAL): %w", ports.ErrGatewayOcupado)
+
+// rateLimitError lleva cuánto falta para el próximo envío permitido.
+type rateLimitError struct{ espera time.Duration }
+
+func (e rateLimitError) Error() string         { return ErrRateLimited.Error() }
+func (e rateLimitError) Unwrap() error         { return ErrRateLimited }
+func (e rateLimitError) Espera() time.Duration { return e.espera }
+
+// fakeFirmaPrefix es la marca que deja firma.Fake en vez de una firma real.
+const fakeFirmaPrefix = "SIGNED:"
+
+// ErrXMLSinFirma: el XML se firmó con firma.Fake (la API corre sin certificado)
+// y SUNAT lo rechazaría. Configure SUNAT_CERT_PATH/SUNAT_CERT_PASSWORD en la API.
+var ErrXMLSinFirma = fmt.Errorf("sunat: el XML no tiene firma digital real (firma fake); configure SUNAT_CERT_PATH y SUNAT_CERT_PASSWORD en la API y reenvíe el comprobante")
 
 // ErrResumenUBL indica que falta UBL de resumen/baja (fuera del MVP beta sendBill).
 var ErrResumenUBL = fmt.Errorf("sunat: UBL de resumen/baja no generado; solo sendBill de factura/boleta firmada está soportado en este adaptador")
@@ -57,8 +72,8 @@ func (c *Client) waitRateLimit(_ context.Context) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if time.Since(c.lastCall) < c.MinInterval {
-		return ErrRateLimited
+	if desde := time.Since(c.lastCall); desde < c.MinInterval {
+		return rateLimitError{espera: c.MinInterval - desde}
 	}
 	c.lastCall = time.Now()
 	return nil
@@ -72,7 +87,10 @@ func (c *Client) http() *http.Client {
 }
 
 func (c *Client) Enviar(ctx context.Context, comprobanteID string, xmlBytes []byte) (ports.SunatResult, error) {
-	xmlBytes = stripFakeFirmaPrefix(xmlBytes)
+	if bytes.HasPrefix(xmlBytes, []byte(fakeFirmaPrefix)) {
+		// Quitar el prefijo enviaría un XML sin firma, que SUNAT rechaza.
+		return ports.SunatResult{}, ErrXMLSinFirma
+	}
 	fileBase, err := buildFileBase(c.RUC, xmlBytes, comprobanteID)
 	if err != nil {
 		return ports.SunatResult{}, err
@@ -152,7 +170,16 @@ func parseSendBillResponse(status int, raw []byte) (ports.SunatResult, error) {
 		if err != nil {
 			return ports.SunatResult{}, fmt.Errorf("sunat: decode CDR: %w", err)
 		}
-		aceptado, codigo, mensaje := interpretCDR(cdr)
+		cdrXML, err := extraerCDR(cdr)
+		if err != nil {
+			return ports.SunatResult{}, err
+		}
+		aceptado, codigo, mensaje, err := interpretCDR(cdrXML)
+		if err != nil {
+			return ports.SunatResult{}, err
+		}
+		// Se guarda el CDR tal como lo entregó SUNAT (normalmente R-….zip):
+		// es la constancia que debe conservarse.
 		return ports.SunatResult{Aceptado: aceptado, Codigo: codigo, Mensaje: mensaje, CDR: cdr}, nil
 	}
 	if status >= 400 {
@@ -161,20 +188,58 @@ func parseSendBillResponse(status int, raw []byte) (ports.SunatResult, error) {
 	return ports.SunatResult{}, fmt.Errorf("sunat: respuesta sin applicationResponse: %s", truncate(s, 300))
 }
 
-func interpretCDR(cdr []byte) (aceptado bool, codigo, mensaje string) {
-	// Heurística: ResponseCode 0 / "0" = aceptado; otros = observado/rechazo.
-	reCode := regexp.MustCompile(`(?s)<(?:[\w-]+:)?ResponseCode[^>]*>([^<]+)</(?:[\w-]+:)?ResponseCode>`)
-	reDesc := regexp.MustCompile(`(?s)<(?:[\w-]+:)?Description[^>]*>([^<]+)</(?:[\w-]+:)?Description>`)
-	codigo = "0"
-	mensaje = "CDR recibido"
-	if m := reCode.FindStringSubmatch(string(cdr)); len(m) == 2 {
-		codigo = strings.TrimSpace(m[1])
+var (
+	reCDRCode = regexp.MustCompile(`(?s)<(?:[\w-]+:)?ResponseCode[^>]*>([^<]+)</(?:[\w-]+:)?ResponseCode>`)
+	reCDRDesc = regexp.MustCompile(`(?s)<(?:[\w-]+:)?Description[^>]*>([^<]+)</(?:[\w-]+:)?Description>`)
+)
+
+// ErrCDRSinRespuesta: el CDR no trae ResponseCode. No se puede asumir que el
+// comprobante fue aceptado; el envío queda como error reintentable.
+var ErrCDRSinRespuesta = fmt.Errorf("sunat: CDR sin ResponseCode")
+
+// interpretCDR lee ResponseCode y Description del XML del CDR.
+// ResponseCode 0 = aceptado; cualquier otro = rechazo u observación.
+func interpretCDR(cdrXML []byte) (aceptado bool, codigo, mensaje string, err error) {
+	m := reCDRCode.FindStringSubmatch(string(cdrXML))
+	if len(m) != 2 {
+		return false, "", "", ErrCDRSinRespuesta
 	}
-	if m := reDesc.FindStringSubmatch(string(cdr)); len(m) == 2 {
-		mensaje = strings.TrimSpace(m[1])
+	codigo = strings.TrimSpace(m[1])
+	mensaje = "CDR recibido"
+	if d := reCDRDesc.FindStringSubmatch(string(cdrXML)); len(d) == 2 {
+		mensaje = strings.TrimSpace(d[1])
 	}
 	aceptado = codigo == "0" || codigo == "00"
-	return aceptado, codigo, mensaje
+	return aceptado, codigo, mensaje, nil
+}
+
+// extraerCDR devuelve el XML del CDR. SUNAT lo entrega como un ZIP
+// (R-RUC-TT-SERIE-NUM.zip) con un único XML dentro; si los bytes no son un
+// ZIP, se asume que ya son el XML.
+func extraerCDR(cdr []byte) ([]byte, error) {
+	if !bytes.HasPrefix(cdr, []byte("PK\x03\x04")) {
+		return cdr, nil
+	}
+	zr, err := zip.NewReader(bytes.NewReader(cdr), int64(len(cdr)))
+	if err != nil {
+		return nil, fmt.Errorf("sunat: CDR zip ilegible: %w", err)
+	}
+	for _, f := range zr.File {
+		if !strings.HasSuffix(strings.ToLower(f.Name), ".xml") {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, fmt.Errorf("sunat: abrir CDR: %w", err)
+		}
+		defer rc.Close()
+		data, err := io.ReadAll(io.LimitReader(rc, 8<<20))
+		if err != nil {
+			return nil, fmt.Errorf("sunat: leer CDR: %w", err)
+		}
+		return data, nil
+	}
+	return nil, fmt.Errorf("sunat: el zip del CDR no contiene XML")
 }
 
 func zipXML(name string, xmlBytes []byte) ([]byte, error) {
@@ -207,14 +272,6 @@ func buildFileBase(ruc string, xmlBytes []byte, fallbackID string) (string, erro
 		return "", fmt.Errorf("sunat: no se pudo armar nombre de archivo (ruc/id)")
 	}
 	return fmt.Sprintf("%s-%s-%s", ruc, tipo, id), nil
-}
-
-func stripFakeFirmaPrefix(xml []byte) []byte {
-	const prefix = "SIGNED:"
-	if bytes.HasPrefix(xml, []byte(prefix)) {
-		return xml[len(prefix):]
-	}
-	return xml
 }
 
 func xmlEscape(s string) string {
