@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/domain"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -20,18 +21,19 @@ func NewProductoEmisionConsulta(pool *pgxpool.Pool) *ProductoEmisionConsulta {
 func (c *ProductoEmisionConsulta) ObtenerParaEmision(
 	ctx context.Context,
 	empresaID, productoID string,
-) (controlaStock bool, activo bool, err error) {
-	err = c.pool.QueryRow(ctx, `
-		SELECT controla_stock, activo
+) (ports.ProductoEmision, error) {
+	var p ports.ProductoEmision
+	err := c.pool.QueryRow(ctx, `
+		SELECT codigo, descripcion, unidad, precio, afectacion, controla_stock, activo
 		FROM productos
 		WHERE empresa_id = $1 AND id = $2`,
 		empresaID, productoID,
-	).Scan(&controlaStock, &activo)
+	).Scan(&p.Codigo, &p.Descripcion, &p.Unidad, &p.Precio, &p.Afectacion, &p.ControlaStock, &p.Activo)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, false, domain.ErrProductoNoEncontrado
+		return ports.ProductoEmision{}, domain.ErrProductoNoEncontrado
 	}
 	if err != nil {
-		return false, false, err
+		return ports.ProductoEmision{}, err
 	}
-	return controlaStock, activo, nil
+	return p, nil
 }

@@ -28,6 +28,9 @@ var (
 	ErrNoEncontrado = errors.New("recurso no encontrado")
 	ErrConflicto    = errors.New("recurso duplicado")
 	ErrInvalido     = errors.New("datos invalidos")
+	// ErrNoPermitido: la operación es válida en forma pero viola una regla de
+	// negocio (se responde 409 con el motivo).
+	ErrNoPermitido = errors.New("operacion no permitida")
 
 	formatoEmail = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 	formatoSerie = regexp.MustCompile(`^[BF][A-Z0-9]{3}$`)

@@ -26,6 +26,9 @@ var (
 	ErrIdempotencyKeyVacia = fmt.Errorf("idempotency key vacia")
 	ErrProductoNoEncontrado = fmt.Errorf("producto no encontrado")
 	ErrProductoInactivo        = fmt.Errorf("producto inactivo")
+	// ErrLineaNoCoincideCatalogo: el precio o la afectacion enviados no son los
+	// del catalogo (carrito desactualizado o manipulado).
+	ErrLineaNoCoincideCatalogo = fmt.Errorf("precio o afectacion no coinciden con el catalogo")
 	ErrComprobanteNoEncontrado = fmt.Errorf("comprobante no encontrado")
 	ErrOperacionNoPermitida    = fmt.Errorf("operacion no permitida")
 	ErrMotivoBajaInvalido      = fmt.Errorf("motivo de baja requerido")

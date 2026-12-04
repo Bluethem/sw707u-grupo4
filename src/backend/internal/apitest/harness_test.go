@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +65,10 @@ func newHarness(t *testing.T) *harness {
 	if databaseURL == "" || redisURL == "" {
 		t.Skip("tests API requieren DATABASE_URL y REDIS_URL")
 	}
+	// Evita TRUNCATE accidental de la DB demo de Compose (`flowfacture`).
+	if dbName := postgresDBName(databaseURL); dbName == "flowfacture" {
+		t.Fatalf("DATABASE_URL apunta a %q (demo Compose). Usa flowfacture_test u otra DB descartable", dbName)
+	}
 
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, databaseURL)
@@ -78,7 +84,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	if _, err := pool.Exec(ctx, `
 		TRUNCATE TABLE
-			outbox_envios, resumen_comprobantes, resumenes_diarios,
+			auditoria, outbox_envios, resumen_comprobantes, resumenes_diarios,
 			comprobante_lineas, comprobantes, stock_movimientos,
 			productos_stock, productos, series_correlativos, clientes, usuarios,
 			config_catalogo, empresas
@@ -108,7 +114,8 @@ func newHarness(t *testing.T) *harness {
 	clientes := postgres.NewClienteRepository(pool)
 	productos := postgres.NewProductoRepository(pool)
 	configCatalogo := postgres.NewConfigCatalogoRepository(pool)
-	gestion := gestionapp.NewService(empresas, usuarios, series, clientes, productos, productos, configCatalogo)
+	gestion := gestionapp.NewService(empresas, usuarios, series, clientes, productos, productos, configCatalogo).
+		ConAuditoria(postgres.NewAuditoriaRepository(pool))
 	sessions := redisadapter.NewSessionStore(redisClient, time.Hour)
 	uow := postgres.NewUnitOfWork(pool)
 	comprobantes := postgres.NewComprobante()
@@ -204,6 +211,35 @@ func (h *harness) SeedEmpresaAdmin(t *testing.T) seedData {
 	}
 }
 
+// SeedOtraEmpresaAdmin crea una segunda empresa con su administrador y devuelve
+// un token de sesión real, para probar el aislamiento entre empresas. La sesión
+// debe ser de un usuario existente: lookupSession valida al usuario en la base.
+func (h *harness) SeedOtraEmpresaAdmin(t *testing.T) string {
+	t.Helper()
+	empresa, err := h.gestion.CrearEmpresa(context.Background(), gestionapp.CrearEmpresaInput{
+		RUC: "20100070988", RazonSocial: "Empresa B SAC", DomicilioFiscal: "Cusco", Regimen: "general",
+	})
+	if err != nil {
+		t.Fatalf("seed empresa B: %v", err)
+	}
+	admin, err := h.gestion.CrearUsuario(context.Background(), empresa.ID, gestionapp.CrearUsuarioInput{
+		Email: "admin@empresa-b.test", Password: "AdminB123!", Nombre: "Admin B", Rol: gestiondomain.RolAdministrador,
+	})
+	if err != nil {
+		t.Fatalf("seed admin B: %v", err)
+	}
+	token, err := redisadapter.GenerateToken()
+	if err != nil {
+		t.Fatalf("generar token B: %v", err)
+	}
+	if err := h.sessions.Create(context.Background(), token, redisadapter.SessionData{
+		UserID: admin.ID, EmpresaID: empresa.ID, Rol: string(admin.Rol),
+	}); err != nil {
+		t.Fatalf("crear sesion B: %v", err)
+	}
+	return token
+}
+
 func (h *harness) SeedEmisionReady(t *testing.T) seedData {
 	t.Helper()
 	seed := h.SeedEmpresaAdmin(t)
@@ -289,4 +325,12 @@ func requireStatus(t *testing.T, res *http.Response, want int) {
 	defer res.Body.Close()
 	body, _ := io.ReadAll(res.Body)
 	t.Fatalf("status = %d, esperado %d; body=%s", res.StatusCode, want, body)
+}
+
+func postgresDBName(databaseURL string) string {
+	u, err := url.Parse(databaseURL)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(u.Path, "/")
 }

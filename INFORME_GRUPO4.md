@@ -145,6 +145,7 @@ Dos procesos Go (`cmd/api`, `cmd/worker`) con dominio compartido. Sin almacenami
 | ADR-003 | Outbox en PostgreSQL | Sin broker externo; `FOR UPDATE SKIP LOCKED` para workers concurrentes |
 | ADR-004 | Secretos cifrados AES-GCM | Certificados digitales en BD sin exponer claves en código |
 | ADR-005 | Sesiones Bearer Token en Redis | Revocación posible en logout; escalabilidad horizontal de la API |
+| ADR-006 | Bitácora de auditoría en PostgreSQL | Quién cambió qué en usuarios, cuentas y empresa; solo inserción, aislada por empresa |
 
 ---
 
@@ -567,6 +568,21 @@ useEffect(() => {
 | Sin benchmarks formales | `internal/facturacion/domain/` | Perfectivo | Media |
 | Tests de frontend ausentes | `src/frontend/` | Correctivo | Media |
 
+### 10.4 Refactorización: Extract Class en la gestión de usuarios (S12)
+
+**Olor:** `gestion/app/service.go` (684 líneas) concentraba empresa, usuarios, series, clientes, productos, stock y configuración. Los handlers de usuarios vivían en `platform/httpapi/api.go` (423 líneas). Agregar reglas nuevas a usuarios significaba tocar los dos archivos más grandes del módulo.
+
+**Técnica:** *Extract Class*, respaldada por pruebas de caracterización escritas **antes** de mover código (§14.5).
+
+| Antes | Después |
+|---|---|
+| `CrearUsuario`, `ListarUsuarios`, `ActualizarUsuario` dentro de `Service` | Clase `Usuarios` en `gestion/app/usuarios.go`, con su propio puerto `UsuarioRepository`; `Service` solo delega |
+| Handlers de usuarios en `httpapi/api.go` | `httpapi/usuarios.go` (y `cuenta.go`, `auditoria.go` para lo nuevo) |
+| Reglas de negocio: ninguna | `gestion/domain/usuario.go` y `empresa.go`: funciones puras (`ValidarCambioUsuario`, `ValidarCambioEmpresa`) probadas con tablas |
+| `service.go` 684 líneas · `api.go` 423 líneas | `service.go` 646 · `api.go` 388 (aunque se agregaron 3 endpoints y 3 pantallas) |
+
+**Verificación:** las pruebas de caracterización pasaron en verde antes y después del movimiento, es decir, el comportamiento observable no cambió.
+
 ---
 
 ## 11. Mantenimiento y Análisis de Impacto
@@ -612,6 +628,22 @@ Cambios para reducir el riesgo de futuros defectos o mejorar la mantenibilidad.
 | Agregar `.pnpm-store/` al `.gitignore` | `.gitignore` | Evitar que la caché de dependencias contamine el repositorio |
 | Agregar `.venv/` al `.gitignore` | `.gitignore` | Evitar que el entorno Python local se versione accidentalmente |
 | Migraciones embebidas en el binario | `migrate/migrate.go` | Garantiza que el esquema de BD siempre corresponde al binario desplegado |
+
+### 11.5 Cambios del módulo de gestión (usuarios, cuenta, empresa y auditoría)
+
+| Tipo | Cambio | Defecto u objetivo |
+|---|---|---|
+| Correctivo | Regla "último administrador" con bloqueo `FOR UPDATE` | Se podía degradar o desactivar al único admin, y dos admins podían degradarse entre sí al mismo tiempo, dejando la empresa sin administrador |
+| Correctivo | La sesión relee al usuario en la base en cada petición | Un usuario desactivado seguía operando hasta 8 h y un cambio de rol no se aplicaba |
+| Correctivo | Restablecer la contraseña cierra las sesiones de esa persona | La sesión robada seguía viva después del restablecimiento |
+| Correctivo | El RUC queda fijo tras la primera emisión; la empresa no puede desactivarse a sí misma | Los PDF/XML ya emitidos se regeneraban con otro RUC; `activa:false` dejaba a todos fuera sin vuelta atrás |
+| Perfectivo | Pantallas `/admin/usuarios`, `/cuenta` y `/admin/empresa` | Funciones que solo existían en la API ahora se usan desde la interfaz, con ambos roles |
+| Adaptativo | Bitácora de auditoría (`/admin/auditoria`, ADR-006) | Requisito de trazabilidad: quién hizo qué y cuándo |
+| Preventivo | Pruebas de caracterización, *quality gates* en CI y gate de cobertura | Detectar regresiones antes del merge (§14.5, §14.6) |
+
+**Análisis de impacto (validación de la sesión en la base):** el cambio está en `lookupSession`, por donde pasan **todas** las rutas autenticadas. El impacto se midió con la suite completa:
+- Dos pruebas antiguas fallaron porque inventaban una sesión de Redis para un usuario inexistente. Ahora usan un usuario real (`SeedOtraEmpresaAdmin`).
+- El costo es una consulta por clave primaria en cada petición. Si se vuelve visible, se puede cachear unos segundos.
 
 ---
 
@@ -680,6 +712,26 @@ El esquema completo se recupera desde las migraciones embebidas en `adapters/pos
 | `000005_m6_outbox_worker` | Refactor `outbox_envios`: estados, `ultimo_error` |
 | `000006_m6_plus` | `resumenes_diarios`, `resumen_comprobantes`, `baja_motivo` |
 | `000007_config_catalogo` | `config_catalogo` |
+| `000008_lineas_descripcion` | `comprobante_lineas`: copia de código, descripción y unidad del producto |
+| `000009_auditoria` | `auditoria` (bitácora, solo inserción) |
+
+### 12.4 Recuperación del módulo de gestión
+
+El paquete `gestion` se recuperó desde el código antes de modificarlo. La ruta de una petición de usuarios era esta:
+
+```
+PATCH /api/v1/usuarios
+  └──► api.actualizarUsuario()        [httpapi/api.go]      ← antes
+        └──► Service.ActualizarUsuario() [gestion/app/service.go]
+              └──► UsuarioRepository.Actualizar()   (sin reglas, sin bloqueo)
+```
+
+Al recuperarla aparecieron tres hallazgos que guiaron la reingeniería:
+1. No había ninguna regla de negocio entre el handler y el `UPDATE`.
+2. La sesión (Redis) guardaba el rol al iniciar sesión y nunca lo volvía a consultar.
+3. `Documentos.emisor()` regenera los PDF/XML con los datos **actuales** de la empresa (`facturacion/app/documentos.go`).
+
+El tercero explica por qué el RUC debía quedar fijo.
 
 ---
 
@@ -734,6 +786,14 @@ ports.SunatGateway (interfaz)
 ```
 
 El `cmd/worker/main.go` selecciona la implementación según `SUNAT_FAKE_MODE`. Este es el patrón Strategy aplicado a la integración tributaria.
+
+### 13.4 Reingeniería del registro de acciones: de nada a una bitácora consultable
+
+**Antes:** las acciones administrativas no dejaban rastro. Solo existía el estado final en las tablas y algunos `log.Printf` del servidor.
+
+**Después:** tabla `auditoria`, puerto `AuditoriaRepository`, servicio `Auditoria` en la capa de aplicación, endpoint `GET /api/v1/auditoria` y pantalla `/admin/auditoria` (ADR-006).
+
+**Estrategia:** *Strangler Fig* a pequeña escala. El servicio nuevo `Usuarios` envuelve al repositorio existente y agrega reglas y auditoría. El `Service` original se mantiene y delega, así que el seed y el worker, que lo usan, no cambiaron. Por ahora la bitácora se escribe después del cambio. La evolución prevista es escribirla en la misma transacción, como el outbox.
 
 ---
 
@@ -799,6 +859,45 @@ go test ./internal/apitest/ -run 'TestAPI_' -count=1 -p 1 -v
 go test ./internal/apitest/ -run 'TestE2E_' -count=1 -p 1 -v
 ```
 
+### 14.5 Pruebas de caracterización y TDD en el módulo de gestión (S14)
+
+1. **Caracterización (legado):** `apitest/usuarios_caracterizacion_test.go` fija lo que la API de usuarios **hacía** antes de tocarla:
+   - normaliza correos;
+   - no expone el hash;
+   - responde 409 si el correo está duplicado y 400 en errores de validación;
+   - el cajero recibe 403 y cada empresa solo ve sus usuarios (404).
+
+   Pasaron en verde sobre el código viejo y siguen en verde.
+2. **Rojo → verde:** cada regla nueva se escribió primero como prueba que fallaba. El rojo mostró defectos reales:
+
+```
+degradar al unico admin: status 200, se esperaba 409
+la empresa se quedo sin administrador (estados [200 200])      ← concurrencia
+status = 403, esperado 200                                      ← la sesión no veía el cambio de rol
+tras restablecer la contraseña la sesion debe cerrarse: status 200
+desactivar la empresa: status 200, se esperaba 409
+cambiar el RUC tras emitir: status 200, se esperaba 409
+GET /api/v1/auditoria: 404                                      ← no existía
+```
+
+3. **Dominio puro:** `TestValidarCambioUsuario` (10 casos) y `TestValidarCambioEmpresa` (10 casos) prueban las reglas sin base de datos.
+4. **Concurrencia:** `TestAPI_Usuarios_DegradacionCruzadaConcurrente` lanza dos goroutines que se degradan mutuamente, 5 veces, y verifica que siempre quede al menos un administrador activo.
+
+### 14.6 Quality gates en CI (S14)
+
+El workflow `.github/workflows/quality-gates.yml` corre en cada pull request:
+
+| Gate | Herramienta | Bloquea el merge |
+|---|---|---|
+| Compilación | `go build ./...` | Sí |
+| Análisis estático | `go vet ./...` | Sí |
+| Suite completa contra PostgreSQL + Redis | `go test ./... -p 1 -coverpkg=./...` | Sí |
+| Cobertura mínima (no retroceder) | `scripts/ci/coverage-gate.sh` con mínimo 66,0 % | Sí |
+| Tipos del frontend | `tsc --noEmit` | Sí |
+| Dependencias con CVE | `govulncheck` | No (informativo hasta actualizar dependencias) |
+
+El gate de cobertura se probó localmente en los dos sentidos: con mínimo 66 % pasa (66,9 %) y con mínimo 70 % falla con `::error::`.
+
 ---
 
 ## 15. Métricas Antes/Después
@@ -815,6 +914,21 @@ go test ./internal/apitest/ -run 'TestE2E_' -count=1 -p 1 -v
 | Bugs críticos corregidos | 0 | 2 | CORS + modal |
 | Config parametrizable | No | Sí (`config_catalogo`) | Nueva capacidad |
 | Carga masiva Excel | No | Sí (preview + confirmar) | Nueva capacidad |
+
+**Módulo de gestión (usuarios, cuenta, empresa y auditoría), medido con `go test ./... -p 1 -coverpkg=./...`:**
+
+| Métrica | Antes (`03eeecd`) | Después | Cambio |
+|---|---|---|---|
+| Cobertura total de sentencias | 64,6 % | 66,9 % | +2,3 pts |
+| Cobertura de `gestion/app/service.go` (promedio por función) | 54,7 % | 74,5 % | +19,8 pts |
+| Cobertura de `usuarios.go` / `auditoria.go` / reglas de dominio | — | 88 % / 76 % / 100 % | código nuevo |
+| Funciones de prueba Go | 191 | 210 | +19 |
+| Archivos de prueba Go | 56 | 63 | +7 |
+| Rutas HTTP registradas | 45 | 48 | +3 (`PATCH /auth/me`, `POST /auth/password`, `GET /auditoria`) |
+| Migraciones | 8 | 9 | +1 (`auditoria`) |
+| Pantallas de administración | 8 | 11 | +3 (usuarios, empresa, auditoría) + `/cuenta` para ambos roles |
+| Defectos corregidos detectados por pruebas | — | 6 | ver §11.5 |
+| Quality gates en CI | 3 workflows de pruebas | + compilación, vet, cobertura mínima, tipos y CVE | §14.6 |
 
 ---
 

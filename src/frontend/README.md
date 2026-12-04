@@ -67,6 +67,10 @@ Rutas bajo `/admin/*` — productos, clientes y series. El nav muestra estos enl
 
 | Ruta | Uso |
 |---|---|
+| `/cuenta` | **Cualquier usuario** (enlace en su nombre, arriba a la derecha): cambiar su nombre y su contraseña |
+| `/admin/empresa` | Datos del emisor: RUC (fijo tras la primera emisión), razón social, domicilio fiscal, régimen |
+| `/admin/auditoria` | Bitácora: quién hizo qué y cuándo (sesiones, usuarios, contraseñas, empresa), con filtros por acción y fecha |
+| `/admin/usuarios` | Usuarios de la empresa: crear, editar, cambiar rol, restablecer contraseña, activar/desactivar |
 | `/admin/productos` | Catálogo, stock, activar/desactivar |
 | `/admin/clientes` | Maestro de clientes |
 | `/admin/series` | Series de boleta/factura y correlativo |

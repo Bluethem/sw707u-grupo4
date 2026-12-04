@@ -73,3 +73,14 @@ func mapGestionError(operacion string, err error) error {
 	}
 	return fmt.Errorf("%s: %w", operacion, err)
 }
+
+func (r *EmpresaRepository) TieneComprobantes(ctx context.Context, empresaID string) (bool, error) {
+	var existe bool
+	err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM comprobantes WHERE empresa_id = $1)`, empresaID,
+	).Scan(&existe)
+	if err != nil {
+		return false, fmt.Errorf("consultar comprobantes de la empresa: %w", err)
+	}
+	return existe, nil
+}

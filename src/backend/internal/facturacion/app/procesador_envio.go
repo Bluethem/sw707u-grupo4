@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/domain"
@@ -17,10 +19,13 @@ type ProcesadorEnvio struct {
 	Resumenes    ports.ResumenStore
 	Storage      ports.StoragePort
 	Sunat        ports.SunatGateway
-	BatchSize    int
-	MaxIntentos  int
-	BackoffBase  time.Duration
-	Now          func() time.Time
+	// Documentos (opcional) regenera y firma el XML desde la base de datos
+	// cuando no está en el storage. Sin él, un XML faltante falla el trabajo.
+	Documentos  *Documentos
+	BatchSize   int
+	MaxIntentos int
+	BackoffBase time.Duration
+	Now         func() time.Time
 }
 
 func CalcularBackoff(intentos int, base time.Duration) time.Duration {
@@ -76,9 +81,15 @@ func (p *ProcesadorEnvio) procesarEnvioComprobante(ctx context.Context, job port
 		return p.Outbox.Fail(ctx, job.ID, "comprobante no encontrado")
 	}
 
-	xml, err := p.obtenerXML(ctx, c.ID)
+	xml, err := p.obtenerXML(ctx, c)
 	if err != nil {
-		return err
+		// Sin XML firmado no se llama a SUNAT. Es un problema de datos o de
+		// configuración (emisor, certificado, storage) que un reintento no
+		// arregla: el trabajo queda fallido con la causa y el comprobante en
+		// PENDIENTE para que un admin lo reenvíe tras corregirlo.
+		msg := fmt.Sprintf("comprobante %s-%d: %v", c.Serie, c.Numero, err)
+		log.Printf("worker: envio %s: %s", c.ID, msg)
+		return p.Outbox.Fail(ctx, job.ID, msg)
 	}
 
 	if err := p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoEnviado); err != nil {
@@ -88,6 +99,9 @@ func (p *ProcesadorEnvio) procesarEnvioComprobante(ctx context.Context, job port
 	res, err := p.Sunat.Enviar(ctx, c.ID, xml)
 	if err != nil {
 		_ = p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoPendiente)
+		if errors.Is(err, ports.ErrGatewayOcupado) {
+			return p.reprogramar(ctx, job, err)
+		}
 		return p.reintentarOFallar(ctx, job, err.Error())
 	}
 
@@ -182,14 +196,47 @@ func (p *ProcesadorEnvio) procesarBajaFactura(ctx context.Context, job ports.Out
 	return p.Outbox.CompleteWithError(ctx, job.ID, res.Mensaje)
 }
 
-func (p *ProcesadorEnvio) obtenerXML(ctx context.Context, comprobanteID string) ([]byte, error) {
-	key := comprobanteID + ".xml"
+// ErrXMLNoDisponible indica que no hay XML firmado para enviar a SUNAT.
+var ErrXMLNoDisponible = errors.New("xml firmado no disponible")
+
+// obtenerXML lee el XML firmado del storage. Si falta (por ejemplo, porque la
+// generación posterior a la emisión falló), intenta regenerarlo con
+// Documentos. Nunca devuelve un XML de relleno.
+func (p *ProcesadorEnvio) obtenerXML(ctx context.Context, c *domain.Comprobante) ([]byte, error) {
+	key := c.ID + ".xml"
+	var causa error = errors.New("storage no configurado")
 	if p.Storage != nil {
-		if data, err := p.Storage.Leer(ctx, key); err == nil {
+		data, err := p.Storage.Leer(ctx, key)
+		if err == nil && len(data) > 0 {
 			return data, nil
 		}
+		if err == nil {
+			err = errors.New("archivo vacio")
+		}
+		causa = err
 	}
-	return []byte(fmt.Sprintf("<comprobante id=%q/>", comprobanteID)), nil
+	if p.Documentos == nil {
+		return nil, fmt.Errorf("%w: %v", ErrXMLNoDisponible, causa)
+	}
+	data, err := p.Documentos.XML(ctx, c.EmpresaID, c.ID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: no se pudo regenerar: %v", ErrXMLNoDisponible, err)
+	}
+	log.Printf("worker: xml de %s regenerado (no estaba en storage: %v)", c.ID, causa)
+	return data, nil
+}
+
+// reprogramar vuelve a encolar el trabajo cuando el gateway pide esperar (límite
+// de ritmo local). No cuenta como intento: SUNAT no falló. Antes se contaba y,
+// con varios trabajos en el mismo lote, todos agotaban sus intentos en segundos
+// y quedaban fallidos sin haber llegado a SUNAT.
+func (p *ProcesadorEnvio) reprogramar(ctx context.Context, job ports.OutboxJob, err error) error {
+	espera := time.Second
+	var e interface{ Espera() time.Duration }
+	if errors.As(err, &e) && e.Espera() > 0 {
+		espera = e.Espera()
+	}
+	return p.Outbox.Retry(ctx, job.ID, job.Intentos, p.now().Add(espera), err.Error())
 }
 
 func (p *ProcesadorEnvio) reintentarOFallar(ctx context.Context, job ports.OutboxJob, errMsg string) error {

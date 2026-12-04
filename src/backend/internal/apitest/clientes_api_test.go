@@ -1,12 +1,10 @@
 package apitest
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"testing"
 
-	redisadapter "github.com/Bluethem/sw707u-grupo4/src/backend/adapters/redis"
 )
 
 type clienteAPI struct {
@@ -101,12 +99,7 @@ func TestAPI_Cliente_Obtener(t *testing.T) {
 		t.Fatalf("detalle inesperado: %+v", got)
 	}
 
-	const tenantBToken = "token-cliente-tenant-b"
-	if err := h.sessions.Create(context.Background(), tenantBToken, redisadapter.SessionData{
-		UserID: "usuario-b", EmpresaID: "empresa-b", Rol: "administrador",
-	}); err != nil {
-		t.Fatalf("crear sesion tenant B: %v", err)
-	}
+	tenantBToken := h.SeedOtraEmpresaAdmin(t)
 	res = h.request(t, http.MethodGet, fmt.Sprintf("/api/v1/clientes/%s", creado.ID), tenantBToken, nil)
 	requireStatus(t, res, http.StatusNotFound)
 	res.Body.Close()

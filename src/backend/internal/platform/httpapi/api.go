@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/redis"
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
@@ -22,6 +21,7 @@ type SessionStore interface {
 	Create(context.Context, string, redis.SessionData) error
 	Get(context.Context, string) (*redis.SessionData, error)
 	Delete(context.Context, string) error
+	DeleteForUser(ctx context.Context, userID, except string) (int, error)
 }
 
 type Dependencies struct {
@@ -71,6 +71,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	}
 	mux.Handle("POST /api/v1/auth/logout", authenticated(http.HandlerFunc(api.logout)))
 	mux.Handle("GET /api/v1/auth/me", authenticated(http.HandlerFunc(api.me)))
+	mux.Handle("PATCH /api/v1/auth/me", authenticated(http.HandlerFunc(api.actualizarPerfil)))
+	mux.Handle("POST /api/v1/auth/password", authenticated(http.HandlerFunc(api.cambiarPassword)))
 	mux.Handle("POST /api/v1/comprobantes", authenticated(http.HandlerFunc(api.emitirComprobante)))
 	mux.Handle("GET /api/v1/comprobantes/{id}", authenticated(http.HandlerFunc(api.obtenerComprobante)))
 	mux.Handle("GET /api/v1/comprobantes/{id}/pdf", authenticated(http.HandlerFunc(api.descargarPDFComprobante)))
@@ -90,13 +92,15 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/clientes", authenticated(http.HandlerFunc(api.listarClientes)))
 	mux.Handle("GET /api/v1/clientes/{id}", authenticated(http.HandlerFunc(api.obtenerCliente)))
 	mux.Handle("PATCH /api/v1/clientes/{id}", authenticated(http.HandlerFunc(api.actualizarCliente)))
+	mux.Handle("GET /api/v1/auditoria", admin(api.listarAuditoria))
 	mux.Handle("GET /api/v1/empresas/me", admin(api.obtenerEmpresa))
 	mux.Handle("PATCH /api/v1/empresas/me", admin(api.actualizarEmpresa))
 	mux.Handle("POST /api/v1/usuarios", admin(api.crearUsuario))
 	mux.Handle("GET /api/v1/usuarios", admin(api.listarUsuarios))
 	mux.Handle("PATCH /api/v1/usuarios", admin(api.actualizarUsuario))
 	mux.Handle("POST /api/v1/series", admin(api.crearSerie))
-	mux.Handle("GET /api/v1/series", admin(api.listarSeries))
+	// Lectura para cualquier usuario autenticado: el cajero elige la serie al emitir.
+	mux.Handle("GET /api/v1/series", authenticated(http.HandlerFunc(api.listarSeries)))
 	mux.Handle("PATCH /api/v1/series", admin(api.actualizarSerie))
 	mux.Handle("POST /api/v1/productos/carga-masiva/preview", admin(api.previewCargaMasiva))
 	mux.Handle("POST /api/v1/productos/carga-masiva/confirmar", admin(api.confirmarCargaMasiva))
@@ -120,7 +124,18 @@ func (a *API) lookupSession(ctx context.Context, token string) (platformauth.Use
 	if session == nil {
 		return platformauth.User{}, platformauth.ErrSessionNotFound
 	}
-	return platformauth.User{ID: session.UserID, EmpresaID: session.EmpresaID, Rol: session.Rol}, nil
+	// Redis solo dice que el token existe. El estado y el rol se leen de la
+	// base en cada petición: así desactivar a alguien o cambiarle el rol tiene
+	// efecto inmediato y no al vencer la sesión (8 h).
+	usuario, err := a.usuarios.Obtener(ctx, session.EmpresaID, session.UserID)
+	if errors.Is(err, gestiondomain.ErrNoEncontrado) || (err == nil && !usuario.Activo) {
+		_ = a.sessions.Delete(ctx, token)
+		return platformauth.User{}, platformauth.ErrSessionNotFound
+	}
+	if err != nil {
+		return platformauth.User{}, err
+	}
+	return platformauth.User{ID: usuario.ID, EmpresaID: usuario.EmpresaID, Rol: string(usuario.Rol)}, nil
 }
 
 func (a *API) health(w http.ResponseWriter, _ *http.Request) {
@@ -145,11 +160,13 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !usuario.Activo {
+		a.registrarLogin(r, usuario, gestiondomain.AccionLoginFallido, "usuario inactivo")
 		writeError(w, http.StatusUnauthorized, "credenciales invalidas")
 		return
 	}
 	if err := platformauth.VerifyPassword(usuario.PasswordHash, input.Password); err != nil {
 		if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+			a.registrarLogin(r, usuario, gestiondomain.AccionLoginFallido, "contraseña incorrecta")
 			writeError(w, http.StatusUnauthorized, "credenciales invalidas")
 		} else {
 			writeDomainError(w, err)
@@ -166,6 +183,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !empresa.Activa {
+		a.registrarLogin(r, usuario, gestiondomain.AccionLoginFallido, "empresa inactiva")
 		writeError(w, http.StatusUnauthorized, "credenciales invalidas")
 		return
 	}
@@ -180,6 +198,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	a.registrarLogin(r, usuario, gestiondomain.AccionLogin, "")
 	writeJSON(w, http.StatusOK, map[string]string{"token": token})
 }
 
@@ -218,7 +237,7 @@ func (a *API) obtenerEmpresa(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, empresaResponse(empresa))
+	writeEmpresaAdmin(w, r, a, empresa)
 }
 
 func (a *API) actualizarEmpresa(w http.ResponseWriter, r *http.Request) {
@@ -234,76 +253,15 @@ func (a *API) actualizarEmpresa(w http.ResponseWriter, r *http.Request) {
 	}
 	current, _ := platformauth.UserFromContext(r.Context())
 	empresa, err := a.gestion.ActualizarEmpresaMe(r.Context(), current.EmpresaID, gestionapp.ActualizarEmpresaInput{
-		RUC: input.RUC, RazonSocial: input.RazonSocial, DomicilioFiscal: input.DomicilioFiscal,
+		ActorID: current.ID,
+		RUC:     input.RUC, RazonSocial: input.RazonSocial, DomicilioFiscal: input.DomicilioFiscal,
 		Regimen: input.Regimen, Activa: input.Activa,
 	})
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, empresaResponse(empresa))
-}
-
-func (a *API) crearUsuario(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Email    string            `json:"email"`
-		Password string            `json:"password"`
-		Nombre   string            `json:"nombre"`
-		Rol      gestiondomain.Rol `json:"rol"`
-	}
-	if !decodeJSON(w, r, &input) {
-		return
-	}
-	current, _ := platformauth.UserFromContext(r.Context())
-	usuario, err := a.gestion.CrearUsuario(r.Context(), current.EmpresaID, gestionapp.CrearUsuarioInput{
-		Email: input.Email, Password: input.Password, Nombre: input.Nombre, Rol: input.Rol,
-	})
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, usuarioResponse(usuario))
-}
-
-func (a *API) listarUsuarios(w http.ResponseWriter, r *http.Request) {
-	current, _ := platformauth.UserFromContext(r.Context())
-	usuarios, err := a.gestion.ListarUsuarios(r.Context(), current.EmpresaID)
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	response := make([]any, 0, len(usuarios))
-	for _, usuario := range usuarios {
-		response = append(response, usuarioResponse(usuario))
-	}
-	writeJSON(w, http.StatusOK, response)
-}
-
-func (a *API) actualizarUsuario(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		ID       string             `json:"id"`
-		Email    *string            `json:"email"`
-		Password *string            `json:"password"`
-		Nombre   *string            `json:"nombre"`
-		Rol      *gestiondomain.Rol `json:"rol"`
-		Activo   *bool              `json:"activo"`
-	}
-	if !decodeJSON(w, r, &input) {
-		return
-	}
-	if strings.TrimSpace(input.ID) == "" {
-		writeError(w, http.StatusBadRequest, "id requerido")
-		return
-	}
-	current, _ := platformauth.UserFromContext(r.Context())
-	usuario, err := a.gestion.ActualizarUsuario(r.Context(), current.EmpresaID, input.ID, gestionapp.ActualizarUsuarioInput{
-		Email: input.Email, Password: input.Password, Nombre: input.Nombre, Rol: input.Rol, Activo: input.Activo,
-	})
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, usuarioResponse(usuario))
+	writeEmpresaAdmin(w, r, a, empresa)
 }
 
 func (a *API) crearSerie(w http.ResponseWriter, r *http.Request) {
@@ -359,18 +317,24 @@ func (a *API) actualizarSerie(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, serieResponse(serie))
 }
 
+// writeEmpresaAdmin responde la empresa con lo que la pantalla de edición
+// necesita saber: si el RUC todavía se puede corregir.
+func writeEmpresaAdmin(w http.ResponseWriter, r *http.Request, a *API, empresa gestiondomain.Empresa) {
+	editable, err := a.gestion.RUCEditable(r.Context(), empresa.ID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	response := empresaResponse(empresa)
+	response["ruc_editable"] = editable
+	writeJSON(w, http.StatusOK, response)
+}
+
 func empresaResponse(empresa gestiondomain.Empresa) map[string]any {
 	return map[string]any{
 		"id": empresa.ID, "ruc": empresa.RUC, "razon_social": empresa.RazonSocial,
 		"domicilio_fiscal": empresa.DomicilioFiscal, "regimen": empresa.Regimen,
 		"activa": empresa.Activa, "creado_en": empresa.CreadoEn,
-	}
-}
-
-func usuarioResponse(usuario gestiondomain.Usuario) map[string]any {
-	return map[string]any{
-		"id": usuario.ID, "empresa_id": usuario.EmpresaID, "email": usuario.Email,
-		"nombre": usuario.Nombre, "rol": usuario.Rol, "activo": usuario.Activo, "creado_en": usuario.CreadoEn,
 	}
 }
 
@@ -404,6 +368,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "recurso no encontrado")
 	case errors.Is(err, gestiondomain.ErrConflicto):
 		writeError(w, http.StatusConflict, "recurso duplicado")
+	case errors.Is(err, gestiondomain.ErrNoPermitido):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, facturaciondomain.ErrStockInsuficiente):
 		writeError(w, http.StatusConflict, err.Error())
 	default:

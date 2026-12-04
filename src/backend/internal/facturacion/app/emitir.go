@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/pdf"
@@ -67,6 +68,27 @@ func (e *Emisor) Emitir(ctx context.Context, cmd EmitirComando) (c *domain.Compr
 			return nil
 		}
 
+		if e.Productos == nil {
+			return fmt.Errorf("producto consulta no configurado")
+		}
+		// El catálogo manda: precio y afectación (que define el IGV) no pueden
+		// venir del navegador sin control.
+		productos := make([]ports.ProductoEmision, len(cmd.Lineas))
+		for i, linea := range cmd.Lineas {
+			producto, err := e.Productos.ObtenerParaEmision(ctx, cmd.EmpresaID, linea.ProductoID)
+			if err != nil {
+				return err
+			}
+			if !producto.Activo {
+				return domain.ErrProductoInactivo
+			}
+			if !linea.PrecioUnitario.Equal(producto.Precio) || linea.Afectacion != producto.Afectacion {
+				return fmt.Errorf("%w: producto %s (catalogo %s %s)",
+					domain.ErrLineaNoCoincideCatalogo, producto.Codigo, producto.Precio.StringFixed(2), producto.Afectacion)
+			}
+			productos[i] = producto
+		}
+
 		lineas, totales, err := calcularLineas(cmd.Lineas)
 		if err != nil {
 			return err
@@ -76,19 +98,13 @@ func (e *Emisor) Emitir(ctx context.Context, cmd EmitirComando) (c *domain.Compr
 		}
 
 		var stock []ports.StockLinea
-		for _, linea := range cmd.Lineas {
-			if e.Productos == nil {
-				return fmt.Errorf("producto consulta no configurado")
-			}
-			controla, activo, err := e.Productos.ObtenerParaEmision(ctx, cmd.EmpresaID, linea.ProductoID)
-			if err != nil {
-				return err
-			}
-			if !activo {
-				return domain.ErrProductoInactivo
-			}
-			if controla {
-				stock = append(stock, ports.StockLinea{ProductoID: linea.ProductoID, Cantidad: linea.Cantidad})
+		for i, producto := range productos {
+			// Copia del producto en la línea: lo que se imprime y se envía a SUNAT.
+			lineas[i].Codigo = producto.Codigo
+			lineas[i].Descripcion = producto.Descripcion
+			lineas[i].Unidad = producto.Unidad
+			if producto.ControlaStock {
+				stock = append(stock, ports.StockLinea{ProductoID: cmd.Lineas[i].ProductoID, Cantidad: cmd.Lineas[i].Cantidad})
 			}
 		}
 		if len(stock) > 0 {
@@ -164,25 +180,49 @@ func calcularLineas(lineas []EmitirLinea) ([]domain.LineaComprobante, domain.Tot
 	return resultado, domain.SumarTotales(calculos), nil
 }
 
+// generarRepresentaciones genera, firma y guarda el XML y el PDF después del
+// commit. No revierte la venta si falla (la emisión ya es válida localmente),
+// pero registra la causa: el worker intentará regenerar el XML y, si no puede,
+// marcará el envío como fallido con ese mismo motivo.
 func (e *Emisor) generarRepresentaciones(ctx context.Context, c *domain.Comprobante) {
+	ref := fmt.Sprintf("%s %s-%d (%s)", c.Tipo, c.Serie, c.Numero, c.ID)
 	emisorRUC, emisorRazon := "", ""
 	if e.Empresas != nil {
-		if ruc, razon, err := e.Empresas.Obtener(ctx, c.EmpresaID); err == nil {
+		ruc, razon, err := e.Empresas.Obtener(ctx, c.EmpresaID)
+		if err != nil {
+			log.Printf("emision: %s: no se pudo leer el emisor: %v", ref, err)
+		} else {
 			emisorRUC, emisorRazon = ruc, razon
 		}
 	}
 	if e.Firma != nil {
-		xml, err := ubl.Generar(c, emisorRUC, emisorRazon)
-		if err == nil {
-			if firmado, err := e.Firma.FirmarXML(ctx, xml); err == nil && e.Storage != nil {
-				_ = e.Storage.Guardar(ctx, c.ID+".xml", firmado)
-			}
+		if err := e.guardarXML(ctx, c, emisorRUC, emisorRazon); err != nil {
+			log.Printf("emision: %s: xml no generado: %v", ref, err)
 		}
 	}
 	if e.PDF != nil {
 		pdfCtx := pdf.WithEmisor(ctx, emisorRUC, emisorRazon)
-		if data, err := e.PDF.Generar(pdfCtx, c); err == nil && e.Storage != nil {
-			_ = e.Storage.Guardar(ctx, c.ID+".pdf", data)
+		data, err := e.PDF.Generar(pdfCtx, c)
+		if err == nil && e.Storage != nil {
+			err = e.Storage.Guardar(ctx, c.ID+".pdf", data)
+		}
+		if err != nil {
+			log.Printf("emision: %s: pdf no generado: %v", ref, err)
 		}
 	}
+}
+
+func (e *Emisor) guardarXML(ctx context.Context, c *domain.Comprobante, emisorRUC, emisorRazon string) error {
+	if e.Storage == nil {
+		return fmt.Errorf("storage no configurado")
+	}
+	xml, err := ubl.Generar(c, emisorRUC, emisorRazon)
+	if err != nil {
+		return err
+	}
+	firmado, err := e.Firma.FirmarXML(ctx, xml)
+	if err != nil {
+		return fmt.Errorf("firma: %w", err)
+	}
+	return e.Storage.Guardar(ctx, c.ID+".xml", firmado)
 }

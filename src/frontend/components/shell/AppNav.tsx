@@ -99,11 +99,20 @@ export function AppNav() {
             <Link href="/admin/series" style={linkStyle("/admin/series")}>
               Series
             </Link>
+            <Link href="/admin/usuarios" style={linkStyle("/admin/usuarios")}>
+              Usuarios
+            </Link>
             <Link href="/admin/resumenes" style={linkStyle("/admin/resumenes")}>
               Resúmenes
             </Link>
             <Link href="/admin/reportes" style={linkStyle("/admin/reportes")}>
               Reportes
+            </Link>
+            <Link href="/admin/empresa" style={linkStyle("/admin/empresa")}>
+              Empresa
+            </Link>
+            <Link href="/admin/auditoria" style={linkStyle("/admin/auditoria")}>
+              Auditoría
             </Link>
             <Link href="/admin/configuracion" style={linkStyle("/admin/configuracion")}>
               Configuración
@@ -112,20 +121,20 @@ export function AppNav() {
         ) : null}
       </nav>
       {profile ? (
-        <span
+        <Link
+          href="/cuenta"
           style={{
-            fontSize: "var(--text-body)",
-            color: "var(--color-warm-gray)",
-            maxWidth: "220px",
+            ...linkStyle("/cuenta"),
+            maxWidth: "240px",
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
           }}
-          title={profile.usuario.email}
+          title={`Mi cuenta (${profile.usuario.email})`}
         >
           {profile.usuario.nombre || profile.usuario.email}
           {profile.rol ? ` · ${profile.rol}` : ""}
-        </span>
+        </Link>
       ) : null}
       <Button variant="ghost" type="button" onClick={() => void handleLogout()}>
         Salir

@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/domain"
@@ -12,6 +13,18 @@ type Tx interface{} // opaque; adapters define concrete
 
 type UnitOfWork interface {
 	WithinTransaction(ctx context.Context, fn func(ctx context.Context, tx Tx) error) error
+}
+
+// ProductoEmision son los datos del producto que la emisión necesita: estado,
+// control de stock y los datos que se copian en la línea del comprobante.
+type ProductoEmision struct {
+	Codigo        string
+	Descripcion   string
+	Unidad        string
+	Precio        decimal.Decimal
+	Afectacion    domain.Afectacion
+	ControlaStock bool
+	Activo        bool
 }
 
 type StockLinea struct {
@@ -152,6 +165,11 @@ type SunatResult struct {
 	Mensaje  string
 	CDR      []byte
 }
+
+// ErrGatewayOcupado indica que el gateway no envió por un límite de ritmo
+// local (no es una falla de SUNAT). El trabajo se reprograma sin gastar un
+// intento. Si el error implementa Espera() time.Duration, se usa esa espera.
+var ErrGatewayOcupado = errors.New("gateway ocupado: límite de ritmo")
 
 type SunatGateway interface {
 	Enviar(ctx context.Context, comprobanteID string, xml []byte) (SunatResult, error)

@@ -90,7 +90,7 @@ type lineasQuerier interface {
 
 func loadLineas(ctx context.Context, q lineasQuerier, c *domain.Comprobante) (*domain.Comprobante, error) {
 	rows, err := q.Query(ctx, `
-		SELECT producto_id, cantidad, precio_unit, afectacion, valor_venta, igv, total
+		SELECT producto_id, codigo, descripcion, unidad, cantidad, precio_unit, afectacion, valor_venta, igv, total
 		FROM comprobante_lineas
 		WHERE comprobante_id = $1
 		ORDER BY id`,
@@ -103,7 +103,8 @@ func loadLineas(ctx context.Context, q lineasQuerier, c *domain.Comprobante) (*d
 	for rows.Next() {
 		var linea domain.LineaComprobante
 		if err := rows.Scan(
-			&linea.ProductoID, &linea.Cantidad, &linea.PrecioUnit, &linea.Afectacion,
+			&linea.ProductoID, &linea.Codigo, &linea.Descripcion, &linea.Unidad,
+			&linea.Cantidad, &linea.PrecioUnit, &linea.Afectacion,
 			&linea.ValorVenta, &linea.IGV, &linea.Total,
 		); err != nil {
 			return nil, fmt.Errorf("leer linea de comprobante: %w", err)
@@ -261,7 +262,7 @@ func (r *Comprobante) GetByIdempotencyKey(
 	}
 
 	rows, err := tx.Query(ctx, `
-		SELECT producto_id, cantidad, precio_unit, afectacion, valor_venta, igv, total
+		SELECT producto_id, codigo, descripcion, unidad, cantidad, precio_unit, afectacion, valor_venta, igv, total
 		FROM comprobante_lineas
 		WHERE comprobante_id = $1
 		ORDER BY id`,
@@ -274,7 +275,8 @@ func (r *Comprobante) GetByIdempotencyKey(
 	for rows.Next() {
 		var linea domain.LineaComprobante
 		if err := rows.Scan(
-			&linea.ProductoID, &linea.Cantidad, &linea.PrecioUnit, &linea.Afectacion,
+			&linea.ProductoID, &linea.Codigo, &linea.Descripcion, &linea.Unidad,
+			&linea.Cantidad, &linea.PrecioUnit, &linea.Afectacion,
 			&linea.ValorVenta, &linea.IGV, &linea.Total,
 		); err != nil {
 			return nil, err
@@ -316,11 +318,11 @@ func (r *Comprobante) Insert(ctx context.Context, transaction ports.Tx, c *domai
 	for _, linea := range c.Lineas {
 		_, err = tx.Exec(ctx, `
 			INSERT INTO comprobante_lineas (
-				comprobante_id, producto_id, cantidad, precio_unit,
-				afectacion, valor_venta, igv, total
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			c.ID, linea.ProductoID, linea.Cantidad, linea.PrecioUnit,
-			linea.Afectacion, linea.ValorVenta, linea.IGV, linea.Total,
+				comprobante_id, producto_id, codigo, descripcion, unidad,
+				cantidad, precio_unit, afectacion, valor_venta, igv, total
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			c.ID, linea.ProductoID, linea.Codigo, linea.Descripcion, unidadOPorDefecto(linea.Unidad),
+			linea.Cantidad, linea.PrecioUnit, linea.Afectacion, linea.ValorVenta, linea.IGV, linea.Total,
 		)
 		if err != nil {
 			return err
@@ -383,4 +385,13 @@ func (r *Comprobante) PonerEstadoPendiente(ctx context.Context, transaction port
 		id, domain.EstadoPendiente,
 	)
 	return err
+}
+
+// unidadOPorDefecto evita guardar una unidad vacía (la columna es NOT NULL y
+// el UBL necesita un unitCode); "NIU" = unidad.
+func unidadOPorDefecto(u string) string {
+	if strings.TrimSpace(u) == "" {
+		return "NIU"
+	}
+	return u
 }

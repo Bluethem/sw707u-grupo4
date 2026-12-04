@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
-	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
@@ -15,14 +14,8 @@ type EmpresaRepository interface {
 	Crear(context.Context, domain.Empresa) (domain.Empresa, error)
 	Obtener(context.Context, string) (domain.Empresa, error)
 	Actualizar(context.Context, domain.Empresa) (domain.Empresa, error)
-}
-
-type UsuarioRepository interface {
-	Crear(context.Context, domain.Usuario) (domain.Usuario, error)
-	Obtener(context.Context, string, string) (domain.Usuario, error)
-	ObtenerPorEmail(context.Context, string) (domain.Usuario, error)
-	Listar(context.Context, string) ([]domain.Usuario, error)
-	Actualizar(context.Context, domain.Usuario) (domain.Usuario, error)
+	// TieneComprobantes indica si la empresa ya emitió algún comprobante.
+	TieneComprobantes(context.Context, string) (bool, error)
 }
 
 type SerieRepository interface {
@@ -102,6 +95,7 @@ type ListarProductosFilter struct {
 type Service struct {
 	empresas       EmpresaRepository
 	usuarios       UsuarioRepository
+	auditoria      *Auditoria
 	series         SerieRepository
 	clientes       ClienteRepository
 	productos      ProductoRepository
@@ -220,7 +214,14 @@ func (s *Service) ObtenerEmpresa(ctx context.Context, empresaID string) (domain.
 	return s.empresas.Obtener(ctx, empresaID)
 }
 
+// RUCEditable indica si el RUC todavía se puede corregir (sin comprobantes).
+func (s *Service) RUCEditable(ctx context.Context, empresaID string) (bool, error) {
+	tiene, err := s.empresas.TieneComprobantes(ctx, empresaID)
+	return !tiene, err
+}
+
 type ActualizarEmpresaInput struct {
+	ActorID         string
 	RUC             *string
 	RazonSocial     *string
 	DomicilioFiscal *string
@@ -229,10 +230,11 @@ type ActualizarEmpresaInput struct {
 }
 
 func (s *Service) ActualizarEmpresaMe(ctx context.Context, empresaID string, input ActualizarEmpresaInput) (domain.Empresa, error) {
-	empresa, err := s.ObtenerEmpresa(ctx, empresaID)
+	actual, err := s.ObtenerEmpresa(ctx, empresaID)
 	if err != nil {
 		return domain.Empresa{}, err
 	}
+	empresa := actual
 	if input.RUC != nil {
 		empresa.RUC = strings.TrimSpace(*input.RUC)
 	}
@@ -248,98 +250,58 @@ func (s *Service) ActualizarEmpresaMe(ctx context.Context, empresaID string, inp
 	if input.Activa != nil {
 		empresa.Activa = *input.Activa
 	}
-	if err := domain.ValidarEmpresa(empresa); err != nil {
+	tieneComprobantes := false
+	if empresa.RUC != actual.RUC {
+		if tieneComprobantes, err = s.empresas.TieneComprobantes(ctx, empresaID); err != nil {
+			return domain.Empresa{}, err
+		}
+	}
+	if err := domain.ValidarCambioEmpresa(actual, empresa, tieneComprobantes); err != nil {
 		return domain.Empresa{}, err
 	}
-	return s.empresas.Actualizar(ctx, empresa)
+	actualizada, err := s.empresas.Actualizar(ctx, empresa)
+	if err != nil {
+		return domain.Empresa{}, err
+	}
+	if cambios := domain.CambiosEmpresa(actual, actualizada); len(cambios) > 0 {
+		s.auditoria.Registrar(ctx, domain.Evento{
+			EmpresaID: empresaID, ActorID: input.ActorID, Accion: domain.AccionEmpresaActualizada,
+			RecursoTipo: domain.RecursoEmpresa, RecursoID: empresaID,
+			Detalle: map[string]any{"cambios": cambios},
+		})
+	}
+	return actualizada, nil
 }
 
-type CrearUsuarioInput struct {
-	Email    string
-	Password string
-	Nombre   string
-	Rol      domain.Rol
-}
+// La gestión de usuarios se extrajo a usuarios.go (Extract Class, semana 12).
+// Estos métodos se conservan para no romper a quienes ya los usan (seed,
+// harness de pruebas) y delegan en el servicio nuevo.
 
 func (s *Service) CrearUsuario(ctx context.Context, empresaID string, input CrearUsuarioInput) (domain.Usuario, error) {
-	if empresaID == "" {
-		return domain.Usuario{}, fmt.Errorf("%w: empresa requerida", domain.ErrInvalido)
-	}
-	email := domain.NormalizarEmail(input.Email)
-	if err := domain.ValidarEmail(email); err != nil {
-		return domain.Usuario{}, err
-	}
-	if err := domain.ValidarRol(input.Rol); err != nil {
-		return domain.Usuario{}, err
-	}
-	if len(input.Password) < 8 {
-		return domain.Usuario{}, fmt.Errorf("%w: password debe tener al menos 8 caracteres", domain.ErrInvalido)
-	}
-	hash, err := platformauth.HashPassword(input.Password)
-	if err != nil {
-		return domain.Usuario{}, fmt.Errorf("hash password: %w", err)
-	}
-	usuario := domain.Usuario{
-		ID:           uuid.NewString(),
-		EmpresaID:    empresaID,
-		Email:        email,
-		PasswordHash: hash,
-		Nombre:       strings.TrimSpace(input.Nombre),
-		Rol:          input.Rol,
-		Activo:       true,
-	}
-	return s.usuarios.Crear(ctx, usuario)
+	return s.Usuarios().Crear(ctx, empresaID, input)
 }
 
 func (s *Service) ListarUsuarios(ctx context.Context, empresaID string) ([]domain.Usuario, error) {
-	if empresaID == "" {
-		return nil, fmt.Errorf("%w: empresa requerida", domain.ErrInvalido)
-	}
-	return s.usuarios.Listar(ctx, empresaID)
-}
-
-type ActualizarUsuarioInput struct {
-	Email    *string
-	Password *string
-	Nombre   *string
-	Rol      *domain.Rol
-	Activo   *bool
+	return s.Usuarios().Listar(ctx, empresaID)
 }
 
 func (s *Service) ActualizarUsuario(ctx context.Context, empresaID, usuarioID string, input ActualizarUsuarioInput) (domain.Usuario, error) {
-	usuario, err := s.usuarios.Obtener(ctx, empresaID, usuarioID)
-	if err != nil {
-		return domain.Usuario{}, err
-	}
-	if input.Email != nil {
-		usuario.Email = domain.NormalizarEmail(*input.Email)
-		if err := domain.ValidarEmail(usuario.Email); err != nil {
-			return domain.Usuario{}, err
-		}
-	}
-	if input.Password != nil {
-		if len(*input.Password) < 8 {
-			return domain.Usuario{}, fmt.Errorf("%w: password debe tener al menos 8 caracteres", domain.ErrInvalido)
-		}
-		usuario.PasswordHash, err = platformauth.HashPassword(*input.Password)
-		if err != nil {
-			return domain.Usuario{}, fmt.Errorf("hash password: %w", err)
-		}
-	}
-	if input.Nombre != nil {
-		usuario.Nombre = strings.TrimSpace(*input.Nombre)
-	}
-	if input.Rol != nil {
-		if err := domain.ValidarRol(*input.Rol); err != nil {
-			return domain.Usuario{}, err
-		}
-		usuario.Rol = *input.Rol
-	}
-	if input.Activo != nil {
-		usuario.Activo = *input.Activo
-	}
-	return s.usuarios.Actualizar(ctx, usuario)
+	return s.Usuarios().Actualizar(ctx, empresaID, usuarioID, input)
 }
+
+// Usuarios devuelve el servicio de usuarios que comparte el repositorio.
+func (s *Service) Usuarios() *Usuarios {
+	return NewUsuarios(s.usuarios).ConAuditoria(s.auditoria)
+}
+
+// ConAuditoria activa la bitácora (la API la usa; seed y worker no).
+func (s *Service) ConAuditoria(repo AuditoriaRepository) *Service {
+	s.auditoria = NewAuditoria(repo)
+	return s
+}
+
+// Auditoria da acceso a la bitácora (nil si no está activa: no registra nada).
+func (s *Service) Auditoria() *Auditoria { return s.auditoria }
 
 type CrearSerieInput struct {
 	Tipo      domain.TipoSerie

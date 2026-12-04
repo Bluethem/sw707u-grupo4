@@ -39,11 +39,32 @@ pnpm install && pnpm dev
 
 El servicio `seed` ejecuta migraciones y carga datos demo de forma idempotente. No es necesario inicializar la base de datos manualmente.
 
+**Windows sin Docker:** con Go, Node.js y PostgreSQL instalados, un solo comando levanta todo (BD propia del proyecto, Redis, seed, API, worker y web):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\dev-local.ps1 start
+```
+
+Detalles, `stop`, `test` y `reset` en [`scripts/README.md`](scripts/README.md#arranque-en-windows-sin-docker-dev-localps1).
+
 | Servicio | URL |
 |---|---|
 | Frontend | http://localhost:3000 |
 | API | http://localhost:8080 |
 | Health check | http://localhost:8080/health |
+
+### Probar el envío real sin SUNAT (simulador)
+
+Con el `docker compose up` normal, SUNAT es *fake* y el XML no se firma de verdad. Para recorrer el flujo real (firma PKCS#12, ZIP, SOAP `sendBill`, CDR) sin depender de SUNAT:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.sunat-sim.yml up --build
+```
+
+- Crea un certificado de prueba en `data/certs/simulador.pfx` (ignorado por Git) y apunta el worker a `http://sunat-sim:8090/billService`.
+- Historial y estadísticas del simulador: http://localhost:8090/estado
+- Prueba de resiliencia: `SIM_TASA_FALLA=0.5` (50 % de respuestas HTTP 503) y `SIM_LATENCIA=2s`.
+- El simulador verifica firma, nombre del archivo, RUC, numeración, totales y reenvíos, pero **no reemplaza la homologación** en SUNAT beta, y sus CDR no tienen validez tributaria. Detalle en `adapters/sunat/simulador`.
 
 ---
 
@@ -152,6 +173,8 @@ docker compose up -d postgres redis
 cd src/backend && go run ./cmd/seed   # primera vez
 ```
 
+Sin Docker (Windows): `powershell -ExecutionPolicy Bypass -File .\scripts\dev-local.ps1 test` crea la base de pruebas y corre `go test ./...`.
+
 ---
 
 ## Variables de entorno clave
@@ -179,6 +202,7 @@ Ver `.env.example` para la lista completa.
 | `docs/1/3-casos-uso.md` | 22 casos de uso detallados |
 | `docs/2/1-arquitectura.md` | Arquitectura C4 (contexto, contenedores, componentes, despliegue) |
 | `docs/2/2-apis.md` | Contratos de todos los endpoints REST |
+| `docs/2/3-flujo-y-protocolos.html` | Flujo animado de una venta, protocolos y tramas, cobertura de la rúbrica (abrir en el navegador) |
 | `docs/2/ADRS/` | 5 ADRs de decisiones arquitectónicas |
 | `INFORME_GRUPO4.md` | Informe técnico del curso (Etapas I y II) |
 | `CHANGELOG.md` | Historial de versiones por módulo |

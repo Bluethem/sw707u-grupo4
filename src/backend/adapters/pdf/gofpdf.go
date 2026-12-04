@@ -123,7 +123,10 @@ func (g *Generator) Generar(ctx context.Context, c *domain.Comprobante) ([]byte,
 	doc.Ln(-1)
 	doc.SetFont("Arial", "", 9)
 	for _, l := range c.Lineas {
-		desc := strings.TrimSpace(l.ProductoID)
+		desc := strings.TrimSpace(l.Descripcion)
+		if desc == "" {
+			desc = strings.TrimSpace(l.ProductoID)
+		}
 		if desc == "" {
 			desc = "—"
 		}

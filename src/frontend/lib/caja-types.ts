@@ -55,6 +55,10 @@ export type ComprobanteCliente = {
 
 export type ComprobanteLinea = {
   producto_id: string;
+  /** Copia del catálogo al emitir; vacío en líneas anteriores a la migración 000008. */
+  codigo?: string;
+  descripcion?: string;
+  unidad?: string;
   cantidad: number;
   precio_unitario: string;
   afectacion: string;

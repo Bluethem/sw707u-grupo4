@@ -5,6 +5,91 @@ Todos los cambios notables de FlowFacture se documentan aquí.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de forma informal por hitos de módulo (M1–M9).
 
+## [Unreleased]
+
+### Added
+
+- **Pantalla `/admin/usuarios`** (solo administrador, enlace "Usuarios" en el menú): lista con búsqueda, filtro por rol e inactivos; crear usuario con contraseña temporal generada; editar nombre, correo y rol; restablecer contraseña; desactivar (con confirmación) y reactivar. La fila propia aparece marcada "(tú)" y no permite desactivarse ni cambiarse el rol.
+- **Bitácora de auditoría** (migración `000009`, tabla `auditoria`) y pantalla `/admin/auditoria`. Registra:
+  - inicios de sesión, también los fallidos con su motivo;
+  - creación, cambios, desactivación y restablecimiento de contraseña de usuarios;
+  - cambios de la propia cuenta;
+  - cambios de la empresa, con el antes y el después.
+
+  `GET /api/v1/auditoria` (solo admin) admite filtros por acción, actor y fecha, con paginación.
+- **Pantalla `/admin/empresa`:** el administrador edita la razón social, el domicilio fiscal y el régimen tributario. El RUC se valida con su dígito verificador y se bloquea en pantalla después de la primera emisión. `GET`/`PATCH /api/v1/empresas/me` devuelven `ruc_editable`.
+- **Pantalla `/cuenta` (Mi cuenta)** para cajeros y administradores. Se abre desde el nombre en el menú. Permite cambiar el propio nombre y la contraseña (pide la actual y la confirmación). API nueva: `PATCH /api/v1/auth/me` y `POST /api/v1/auth/password`.
+- **Cierre de sesiones al cambiar la contraseña:** las sesiones de Redis se indexan por usuario (`user_sessions:<id>`). Cambiar la propia contraseña cierra las demás sesiones, y si un administrador restablece la de alguien, se cierran todas las de esa persona.
+- Pruebas de caracterización de la API de usuarios (`apitest/usuarios_caracterizacion_test.go`) y de las reglas nuevas (`usuarios_reglas_test.go`, `gestion/domain/usuario_test.go`).
+
+### Changed
+
+- **Quality gates en CI** (`.github/workflows/quality-gates.yml`): compilación, `go vet`, la suite completa con cobertura mínima del 66 % (`scripts/ci/coverage-gate.sh`; línea base 64,6 % → 66,9 %), `tsc` del frontend y `govulncheck` como chequeo informativo. Las pruebas unitarias incluyen ahora `gestion/domain`.
+- ADR-006: bitácora de auditoría.
+- **Gestión de usuarios extraída del servicio de gestión** (Extract Class): `gestion/app/usuarios.go` y `platform/httpapi/usuarios.go`. `Service.CrearUsuario/ListarUsuarios/ActualizarUsuario` delegan en `Usuarios`.
+- `lookupSession` relee al usuario en PostgreSQL en cada petición: desactivar a un usuario cierra sus sesiones al instante y los cambios de rol se aplican sin volver a entrar.
+
+### Changed
+
+- **UBL 2.1 completo para SUNAT** (`adapters/ubl/invoice.go`), en el orden del XSD:
+  - Cabecera: `IssueDate`/`IssueTime` en hora de Perú (UTC-5; antes se usaba la fecha UTC), `InvoiceTypeCode listID="0101"`, `DocumentCurrencyCode`.
+  - Partes: `schemeID` del catálogo 06 (RUC, DNI, CE, pasaporte; "clientes varios" para boletas sin documento) y `RegistrationAddress/AddressTypeCode` del emisor.
+  - Facturas: `PaymentTerms` (Contado).
+  - Impuestos: `TaxTotal` del documento con un `TaxSubtotal` por afectación (1000 IGV, 9997 EXO, 9998 INA); en cada línea, `TaxTotal` con `Percent` y `TaxExemptionReasonCode` (catálogo 07).
+  - Líneas: `unitCode`, `PricingReference` (precio con IGV), `Item/Description`, código del producto y `Price` (valor unitario con hasta 10 decimales).
+  - Todos los importes llevan `currencyID`.
+  - Se quitaron `TaxAmount` y `PayableAmount` que estaban sueltos dentro de `InvoiceLine` (inválidos según el XSD).
+  - Valida precondiciones: RUC y razón social del emisor, factura con cliente RUC, afectación conocida, fecha y número.
+- **Líneas de comprobante con copia del producto:** la migración `000008` agrega `codigo`, `descripcion` y `unidad` a `comprobante_lineas` y completa las líneas existentes. La emisión copia esos datos del catálogo, y el PDF usa la descripción en lugar del id del producto.
+- `ProductoConsulta.ObtenerParaEmision` ahora devuelve `ports.ProductoEmision`.
+- **API y detalle del comprobante:** `GET /api/v1/comprobantes/{id}` devuelve `codigo`, `descripcion` y `unidad` en cada línea, y la página de detalle muestra la descripción (y el código) en lugar del id del producto. Las líneas antiguas sin descripción siguen mostrando el id.
+
+### Fixed
+
+- **El RUC ya no se puede cambiar después de emitir comprobantes** (`409`). Antes sí se podía, y los PDF/XML de comprobantes ya emitidos (que se regeneran con los datos actuales de la empresa) quedaban con otro RUC.
+- **Una empresa ya no puede desactivarse a sí misma** (`409`). Antes `PATCH /empresas/me {"activa": false}` dejaba a todos sus usuarios sin poder entrar y sin nadie que pudiera revertirlo.
+- `regimen` solo acepta `general`, `mype`, `especial` o `rus`, y el domicilio fiscal no puede quedar vacío.
+- **Una empresa ya no puede quedarse sin administrador.** Antes `PATCH /api/v1/usuarios` permitía degradar o desactivar al único administrador, y dos administradores podían degradarse entre sí al mismo tiempo. Ahora responde `409` y el cambio se hace con bloqueo de filas.
+- Un administrador ya no puede desactivarse ni quitarse el rol a sí mismo (`409`).
+- **El worker ya no envía un XML de relleno a SUNAT.** Antes, si el XML firmado no estaba en el storage, enviaba `<comprobante id="..."/>`. Ahora:
+  - Primero intenta **regenerarlo y firmarlo** desde la base de datos (`ProcesadorEnvio.Documentos`). El worker carga el mismo certificado que la API.
+  - Si no puede, **falla el trabajo sin llamar a SUNAT**, con un `ultimo_error` claro (por ejemplo `comprobante B001-1: xml firmado no disponible: ...`), y deja el comprobante en `PENDIENTE` para reenviarlo desde el admin.
+- **Errores visibles en la emisión:** los fallos al generar, firmar o guardar el XML y el PDF después del commit se registran en el log en lugar de ignorarse.
+- **Cliente SUNAT real:** rechaza el XML firmado con la firma *fake* (`ErrXMLSinFirma`) en vez de quitarle el prefijo y enviarlo sin firma.
+- **Seguridad — precio y afectación desde el catálogo:** `POST /api/v1/comprobantes` aceptaba el `precio_unitario` y la `afectacion` enviados por el navegador; se podía emitir un producto de S/ 25.00 a S/ 0.10 o marcar como exonerado un producto gravado. Ahora una línea que no coincide con el catálogo responde `409` sin emitir ni tocar el stock (`ErrLineaNoCoincideCatalogo`; test `TestAPI_Emitir_RechazaLineaDistintaAlCatalogo`).
+- **Caja — totales de la vista previa:** el frontend ignoraba las líneas exoneradas/inafectas y sumaba el IGV encima de precios que ya lo incluyen (ej. carrito de S/ 15.50 mostrado como S/ 10.03). `previewSaleTotals` replica ahora `domain.CalcularLinea` (también afecta la regla de S/ 700 para boletas sin cliente).
+- **Cajero sin series:** `GET /api/v1/series` era solo admin, así que la caja del cajero mostraba "Sin series" y no podía emitir. La lectura queda para cualquier usuario autenticado; crear/editar siguen siendo admin.
+- **Series — correlativo hacia atrás:** `PATCH /api/v1/series` permitía bajar `siguiente` a un número ya emitido; cada emisión posterior fallaba con `500 error interno` (choque con el `UNIQUE`) y la serie quedaba bloqueada. Ahora responde `400` con el último número emitido (test `TestAPI_Series_NoRetrocedeCorrelativoEmitido`).
+
+- **Cliente SUNAT — CDR comprimido:** SUNAT entrega el CDR como `R-….zip` en Base64. El cliente buscaba `ResponseCode` en los bytes del ZIP sin descomprimirlo, no lo encontraba y asumía `0`: **cualquier respuesta, incluso un rechazo, quedaba como ACEPTADO**. Ahora descomprime el ZIP, lee `ResponseCode`/`Description`, conserva el CDR original y, si no hay `ResponseCode`, devuelve `ErrCDRSinRespuesta` (reintentable) en vez de suponer que fue aceptado. Tests `TestClient_Enviar_CDRZipConRechazo` y `TestClient_Enviar_CDRSinResponseCodeEsError`.
+- **Worker — el límite de ritmo ya no gasta intentos:** con `SUNAT_MIN_INTERVAL`, todos los trabajos de un lote salvo el primero recibían "rate limit"; el worker lo contaba como intento fallido y, como reintentaban a la vez, a los 5 intentos (~30 s) quedaban `failed` sin haber llegado a SUNAT. Ahora `ErrRateLimited` envuelve `ports.ErrGatewayOcupado` y el trabajo se reprograma para cuando se libera el turno, sin contar intento. Verificado con el simulador al 50 % de fallas: 6 de 6 boletas ACEPTADAS. Test `TestWorker_LimiteDeRitmoNoGastaIntentos`.
+
+### Added
+
+- **Simulador local de SUNAT** (`adapters/sunat/simulador`, `cmd/sunat-sim`): imita `billService`/`sendBill` para probar el flujo real sin SUNAT. Autentica WS-Security, exige `RUC-TT-SERIE-NUM.zip`, **verifica la firma XMLDSig** en `ext:ExtensionContent`, valida RUC, número, tipo, serie, cliente de factura, totales y fecha, detecta reenvíos (idéntico → mismo CDR; distinto → 1033) y responde un CDR `ApplicationResponse` en ZIP. Inyecta latencia y caídas HTTP 503 (`SIM_LATENCIA`, `SIM_TASA_FALLA`) y expone `GET /estado`. Genera certificados `.pfx` de prueba (`-generar-certificado`).
+  - `docker-compose.sunat-sim.yml`: `docker compose -f docker-compose.yml -f docker-compose.sunat-sim.yml up --build` levanta todo con firma PKCS#12 real contra el simulador.
+  - Tests: 9 del simulador y `TestWorker_FlujoRealContraSimuladorSUNAT` (emisión → outbox → worker → SOAP → CDR → ACEPTADO).
+- `docs/2/3-flujo-y-protocolos.html`: flujo animado de una venta, protocolos, tramas y cobertura de la rúbrica.
+
+### Added (entorno local)
+
+- `scripts/dev-local.ps1` (`start` / `stop` / `status` / `test` / `reset`): levanta en Windows **sin Docker** una instancia PostgreSQL propia del proyecto (`.devlocal/pgdata`, puerto 55432), Redis en memoria (`scripts/devlocal/redis`, miniredis), seed, API, worker y frontend. Documentado en `scripts/README.md`.
+
+### Added
+
+- **SUNAT beta (cliente real con fallback Fake):**
+  - Si el `.env` tiene el set mínimo (`SUNAT_RUC`, `SUNAT_SOL_USER`, `SUNAT_SOL_PASSWORD`, `SUNAT_CERT_PATH`, `SUNAT_CERT_PASSWORD`), el worker usa SOAP `sendBill` contra beta (`e-beta.sunat.gob.pe/.../billService`) y la API firma XML con PKCS#12.
+  - Si faltan credenciales → `sunat.Fake` + `firma.Fake` (comportamiento anterior; `SUNAT_FAKE_MODE`).
+  - Límite local `SUNAT_MIN_INTERVAL` (default 30s) entre llamadas WS para no abusar de beta (riesgo de bloqueo de IP según aviso SUNAT).
+  - **Producción** solo con condiciones explícitas:
+    1. Credenciales y certificado del emisor real.
+    2. `SUNAT_ENV=production`
+    3. `SUNAT_ALLOW_PRODUCTION=true`
+    4. Cada aceptación es un CPE tributario real — no usar producción para pruebas.
+  - Resumen diario / baja: el adaptador real aún no genera UBL de resumen/baja (error claro); MVP = envío de XML firmado vía `sendBill`.
+
+---
+
 ## [0.9.0] — 2026-10-23 — M9 Mejoras catálogo
 
 ### Added

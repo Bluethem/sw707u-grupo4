@@ -11,7 +11,12 @@ import (
 	redislib "github.com/redis/go-redis/v9"
 )
 
-const sessionKeyPrefix = "session:"
+const (
+	sessionKeyPrefix = "session:"
+	// userSessionsPrefix indexa los tokens de cada usuario para poder cerrar
+	// todas sus sesiones (por ejemplo, al cambiar la contraseña).
+	userSessionsPrefix = "user_sessions:"
+)
 
 type SessionData struct {
 	UserID    string `json:"user_id"`
@@ -42,7 +47,13 @@ func (s *SessionStore) Create(ctx context.Context, token string, data SessionDat
 	if err != nil {
 		return fmt.Errorf("encode session: %w", err)
 	}
-	if err := s.client.Set(ctx, sessionKey(token), encoded, s.ttl).Err(); err != nil {
+	pipe := s.client.TxPipeline()
+	pipe.Set(ctx, sessionKey(token), encoded, s.ttl)
+	pipe.SAdd(ctx, userSessionsKey(data.UserID), token)
+	// El índice vive tanto como la sesión más nueva; los tokens vencidos que
+	// queden dentro se ignoran y se limpian en DeleteForUser.
+	pipe.Expire(ctx, userSessionsKey(data.UserID), s.ttl)
+	if _, err := pipe.Exec(ctx); err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}
 	return nil
@@ -65,12 +76,50 @@ func (s *SessionStore) Get(ctx context.Context, token string) (*SessionData, err
 }
 
 func (s *SessionStore) Delete(ctx context.Context, token string) error {
-	if err := s.client.Del(ctx, sessionKey(token)).Err(); err != nil {
+	data, err := s.Get(ctx, token)
+	if err != nil {
+		return err
+	}
+	pipe := s.client.TxPipeline()
+	pipe.Del(ctx, sessionKey(token))
+	if data != nil {
+		pipe.SRem(ctx, userSessionsKey(data.UserID), token)
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
 		return fmt.Errorf("delete session: %w", err)
 	}
 	return nil
 }
 
+// DeleteForUser cierra todas las sesiones del usuario salvo la del token
+// except ("" para cerrarlas todas). Devuelve cuántas sesiones vivas cerró.
+func (s *SessionStore) DeleteForUser(ctx context.Context, userID, except string) (int, error) {
+	key := userSessionsKey(userID)
+	tokens, err := s.client.SMembers(ctx, key).Result()
+	if err != nil {
+		return 0, fmt.Errorf("list user sessions: %w", err)
+	}
+	cerradas := 0
+	for _, token := range tokens {
+		if token == except {
+			continue
+		}
+		n, err := s.client.Del(ctx, sessionKey(token)).Result()
+		if err != nil {
+			return cerradas, fmt.Errorf("delete user session: %w", err)
+		}
+		cerradas += int(n)
+		if err := s.client.SRem(ctx, key, token).Err(); err != nil {
+			return cerradas, fmt.Errorf("delete user session: %w", err)
+		}
+	}
+	return cerradas, nil
+}
+
 func sessionKey(token string) string {
 	return sessionKeyPrefix + token
+}
+
+func userSessionsKey(userID string) string {
+	return userSessionsPrefix + userID
 }

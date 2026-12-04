@@ -26,6 +26,38 @@ Servicios:
 - Web: http://127.0.0.1:3000  
 - Credenciales demo: `admin@flowfacture.local` / `Admin123!`
 
+## Arranque en Windows sin Docker (`dev-local.ps1`)
+
+Para quien no tiene Docker o no lo puede usar. Requisitos: **Go 1.22+**, **Node.js 20+** y **PostgreSQL 16+** instalado (solo se usan sus binarios). Por ejemplo, con winget:
+
+```powershell
+winget install GoLang.Go OpenJS.NodeJS.LTS PostgreSQL.PostgreSQL.16
+```
+
+Desde la raíz del repo:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\dev-local.ps1 start    # todo: BD, Redis, seed, API, worker, web
+powershell -ExecutionPolicy Bypass -File .\scripts\dev-local.ps1 status
+powershell -ExecutionPolicy Bypass -File .\scripts\dev-local.ps1 test     # go test ./... contra flowfacture_test
+powershell -ExecutionPolicy Bypass -File .\scripts\dev-local.ps1 stop
+powershell -ExecutionPolicy Bypass -File .\scripts\dev-local.ps1 reset    # stop + borra la BD local y los blobs
+```
+
+Qué hace:
+
+| Pieza | Cómo |
+|---|---|
+| PostgreSQL | Instancia propia en `.devlocal\pgdata` (`initdb`), solo en `127.0.0.1:55432`. No usa ni pide la contraseña del servicio PostgreSQL de la PC. Crea el rol `ff/ff` y las bases `flowfacture` y `flowfacture_test`. |
+| Redis | `scripts/devlocal/redis` (miniredis, en memoria) en `127.0.0.1:6379`. Si ya hay un Redis en ese puerto, lo reutiliza. |
+| Backend | Compila `api`, `worker`, `seed` en `.devlocal\bin`, corre el seed y deja API (`:8080`) y worker en segundo plano. |
+| Frontend | Si `node_modules` falta o fue instalado en Docker/Linux, lo reinstala con la versión de pnpm fijada en `package.json` (vía `npx`) y levanta `next dev` en `:3000`. |
+
+- Logs: `.devlocal\logs\*.log`. Todo `.devlocal\` está en `.gitignore`.
+- SUNAT: por defecto simulado (`-SunatFakeMode accept|reject|error`). Para SUNAT **beta**, defina las variables `SUNAT_*` en la terminal antes de `start`.
+- Puertos alternativos: `-PgPort`, `-RedisPort`, `-ApiPort`, `-WebPort`. Solo backend: `-SinFrontend`.
+- `test` usa siempre `flowfacture_test` y Redis DB 1: las pruebas truncan tablas y nunca tocan la base de desarrollo.
+
 ### Puerto Postgres en el host
 
 Compose **no** publica `5432` por defecto (evita choque con Postgres local). Para tests/seed desde el host, usa `docker-compose.override.yml` o `POSTGRES_HOST_PORT=55432` (ver `.env.example`) y:

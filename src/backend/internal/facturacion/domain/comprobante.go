@@ -37,10 +37,15 @@ type Comprobante struct {
 
 type LineaComprobante struct {
 	ProductoID string
-	Cantidad   int64
-	PrecioUnit decimal.Decimal
-	Afectacion Afectacion
-	ValorVenta decimal.Decimal
-	IGV        decimal.Decimal
-	Total      decimal.Decimal
+	// Codigo, Descripcion y Unidad son una copia del producto al momento de
+	// emitir: el comprobante no debe cambiar si luego se edita el catálogo.
+	Codigo      string
+	Descripcion string
+	Unidad      string
+	Cantidad    int64
+	PrecioUnit  decimal.Decimal
+	Afectacion  Afectacion
+	ValorVenta  decimal.Decimal
+	IGV         decimal.Decimal
+	Total       decimal.Decimal
 }

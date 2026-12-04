@@ -54,6 +54,21 @@ Auth requerida. Invalida la sesión.
 
 Auth requerida. Devuelve usuario + empresa del token (`id`, `email`, `nombre`, `rol`, `empresa_id`, …).
 
+### `PATCH /api/v1/auth/me`
+
+Auth requerida (cajero o admin). Cambia el **propio nombre**: `{ "nombre": "..." }`. Devuelve el usuario. Cualquier otro campo (`rol`, `activo`, `email`) da `400`; esos los cambia un administrador con `PATCH /api/v1/usuarios`.
+
+### `POST /api/v1/auth/password`
+
+Auth requerida (cajero o admin). Cambia la propia contraseña.
+
+```json
+{ "password_actual": "...", "password_nueva": "..." }
+```
+
+- `400` si la actual no es correcta, si la nueva tiene menos de 8 caracteres o si es igual a la actual.
+- Si todo va bien, responde `200` con `{ "sesiones_cerradas": N }`: se cierran las demás sesiones del usuario y la sesión desde la que se cambió sigue abierta.
+
 ---
 
 ## Empresa, usuarios y series (M1) — admin
@@ -64,6 +79,15 @@ Consulta / actualiza datos de la empresa del token.
 
 `PATCH` (campos opcionales): `ruc`, `razon_social`, `domicilio_fiscal`, `regimen`, `activa`.
 
+Las dos respuestas incluyen `ruc_editable` (`false` cuando la empresa ya emitió comprobantes).
+
+Reglas:
+
+- `regimen` debe ser `general`, `mype`, `especial` o `rus` → si no, `400`.
+- Si se envía `domicilio_fiscal`, no puede quedar vacío → `400`.
+- `activa: false` → `409`: desactivar la propia empresa dejaría a todos sus usuarios fuera sin forma de volver.
+- Cambiar el `ruc` cuando ya hay comprobantes emitidos → `409`: los PDF y XML se regeneran con los datos vigentes de la empresa y quedarían a nombre de otro contribuyente.
+
 ### `POST /api/v1/usuarios` / `GET /api/v1/usuarios` / `PATCH /api/v1/usuarios`
 
 Crear, listar y actualizar usuarios de la empresa.
@@ -72,13 +96,59 @@ Crear, listar y actualizar usuarios de la empresa.
 
 `PATCH`: `id` obligatorio; opcionales `email`, `password`, `nombre`, `rol`, `activo`.
 
+Reglas de negocio (responden `409` con el motivo en `error`):
+
+- La empresa debe conservar **al menos un administrador activo**: no se puede degradar ni desactivar al último. Dos cambios simultáneos se ponen en fila (bloqueo `FOR UPDATE`), así que tampoco se puede quedar sin administradores por concurrencia.
+- Nadie puede **desactivarse a sí mismo** ni **cambiar su propio rol**. Sí puede cambiar su nombre, correo y contraseña.
+
+Si el `PATCH` cambia la contraseña de alguien, se cierran todas sus sesiones abiertas.
+
+Efecto en sesiones abiertas: cada petición autenticada relee al usuario en la base. Un usuario desactivado recibe `401` en su siguiente petición (su sesión se borra), y un cambio de rol se aplica sin volver a iniciar sesión.
+
+### `GET /api/v1/auditoria`
+
+Solo admin. Es la bitácora de la empresa del token, la más reciente primero:
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "creado_en": "…",
+      "accion": "usuario.actualizado",
+      "recurso_tipo": "usuario",
+      "recurso_id": "…",
+      "actor": { "id": "…", "nombre": "Administrador", "email": "admin@…" },
+      "detalle": {
+        "email": "caja@…",
+        "cambios": { "rol": { "antes": "cajero", "despues": "administrador" } }
+      }
+    }
+  ],
+  "total": 40
+}
+```
+
+Query: `accion`, `actor_id`, `desde`/`hasta` (`AAAA-MM-DD`, día de Perú; `hasta` incluye el día completo), `limit` (por defecto 50, máximo 200) y `offset`. Si `limit` u `offset` no son números, responde `400`.
+
+Acciones registradas:
+
+- `auth.login`, y `auth.login_fallido` con `motivo` (solo si el correo existe).
+- `usuario.creado`, `usuario.actualizado` (con `cambios`), `usuario.password_restablecida`, `usuario.desactivado` y `usuario.activado`.
+- `cuenta.password_cambiada` y `cuenta.perfil_actualizado`.
+- `empresa.actualizada` (con `cambios`).
+
+Nunca guarda contraseñas ni hashes. Un evento sin `actor.id` es un proceso interno (por ejemplo, el seed).
+
 ### `POST /api/v1/series` / `GET /api/v1/series` / `PATCH /api/v1/series`
 
 Series de facturación (`boleta` / `factura`).
 
+`GET` lo puede usar **cualquier usuario autenticado** (el cajero elige la serie al emitir); `POST` y `PATCH` siguen siendo solo admin.
+
 `POST`: `tipo`, `serie`, `siguiente`.
 
-`PATCH`: `tipo`, `serie`; opcionales `siguiente`, `activa`.
+`PATCH`: `tipo`, `serie`; opcionales `siguiente`, `activa`. `siguiente` debe ser mayor al último número ya emitido en la serie (si no, `400`).
 
 ---
 
@@ -189,6 +259,7 @@ Header obligatorio: `Idempotency-Key`.
 
 - `tipo`: `boleta` \| `factura`.
 - Misma `Idempotency-Key` → mismo comprobante, HTTP `200`; primera vez `201`.
+- `precio_unitario` (con IGV) y `afectacion` deben ser **los del catálogo**; si no coinciden → `409` (`precio o afectacion no coinciden con el catalogo`) sin emitir ni descontar stock. El cliente debe recargar el producto.
 - Encola outbox `envio_comprobante` (worker M6).
 
 Estados: `PENDIENTE`, `ENVIADO`, `ACEPTADO`, `OBSERVADO`, `RECHAZADO`, `ANULADA`, `PENDIENTE_BAJA`.
