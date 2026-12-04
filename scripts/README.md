@@ -28,7 +28,7 @@ Servicios:
 
 ## Arranque en Windows sin Docker (`dev-local.ps1`)
 
-Para quien no tiene Docker o no lo puede usar. Requisitos: **Go 1.22+**, **Node.js 20+** y **PostgreSQL 16+** instalado (solo se usan sus binarios). Por ejemplo, con winget:
+Para quien no tiene Docker o no lo puede usar. Requisitos: **Go 1.26+**, **Node.js 20+** y **PostgreSQL 16+** instalado (solo se usan sus binarios). Por ejemplo, con winget:
 
 ```powershell
 winget install GoLang.Go OpenJS.NodeJS.LTS PostgreSQL.PostgreSQL.16

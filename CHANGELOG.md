@@ -22,6 +22,12 @@ y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de 
 - **Cierre de sesiones al cambiar la contraseña:** las sesiones de Redis se indexan por usuario (`user_sessions:<id>`). Cambiar la propia contraseña cierra las demás sesiones, y si un administrador restablece la de alguien, se cierran todas las de esa persona.
 - Pruebas de caracterización de la API de usuarios (`apitest/usuarios_caracterizacion_test.go`) y de las reglas nuevas (`usuarios_reglas_test.go`, `gestion/domain/usuario_test.go`).
 
+### Security
+
+- **Go 1.22 → 1.26** (`go.mod`: `go 1.26.0`, `toolchain go1.26.11`; workflows con `go-version: "1.26"` y `Dockerfile` con `golang:1.26-alpine`). Corrige los CVE de la biblioteca estándar (`net/http`, `crypto/tls`, `crypto/x509`, `encoding/xml`, `net/url`, `encoding/asn1`, `net/textproto`).
+- Dependencias actualizadas: `goxmldsig` 1.4.0 → 1.6.0, `pgx/v5` 5.7.0 → 5.13.0 (inyección SQL GO-2026-5004), `excelize/v2` 2.8.1 → 2.11.1, `x/net` 0.21.0 → 0.63.0, `x/text` 0.14.0 → 0.44.0, `x/crypto` 0.19.0 → 0.59.0.
+- `govulncheck` pasa de 17 vulnerabilidades alcanzables a 0, y su job en `quality-gates.yml` ahora bloquea el merge (se quitó `continue-on-error`).
+
 ### Changed
 
 - **Quality gates en CI** (`.github/workflows/quality-gates.yml`): compilación, `go vet`, la suite completa con cobertura mínima del 66 % (`scripts/ci/coverage-gate.sh`; línea base 64,6 % → 66,9 %), `tsc` del frontend y `govulncheck` como chequeo informativo. Las pruebas unitarias incluyen ahora `gestion/domain`.

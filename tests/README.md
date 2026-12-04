@@ -4,7 +4,7 @@ Los tests automatizados viven en `src/backend` (Go). Esta carpeta documenta cóm
 
 ## Requisitos
 
-- Go 1.22+
+- Go 1.26+
 - Postgres (Compose) y, para `apitest`, Redis
 - `DATABASE_URL` apuntando a una base **descartable** (recomendado nombre `*_test` o DB de desarrollo que aceptes truncar)
 - Redis DB distinta de `0` para apitest (ej. `/1`)

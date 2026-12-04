@@ -283,7 +283,7 @@ function Start-Frontend($pids) {
 
 # ---------------------------------------------------------------- acciones
 function Invoke-Start {
-    Get-Requisito 'go' 'Instale Go 1.22 o superior (winget install GoLang.Go).' | Out-Null
+    Get-Requisito 'go' 'Instale Go 1.26 o superior (winget install GoLang.Go).' | Out-Null
     if (-not $SinFrontend) { Get-Requisito 'node' 'Instale Node.js 20 o superior (winget install OpenJS.NodeJS.LTS).' | Out-Null }
     New-Item -ItemType Directory -Force $Bin, $Logs, $Blobs | Out-Null
 
@@ -367,7 +367,7 @@ function Invoke-Status {
 }
 
 function Invoke-Test {
-    Get-Requisito 'go' 'Instale Go 1.22 o superior (winget install GoLang.Go).' | Out-Null
+    Get-Requisito 'go' 'Instale Go 1.26 o superior (winget install GoLang.Go).' | Out-Null
     New-Item -ItemType Directory -Force $Bin, $Logs, $Blobs | Out-Null
     $pids = Get-Pids
     Start-Postgres
