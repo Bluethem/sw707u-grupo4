@@ -21,3 +21,6 @@ data/certs/*
 src/frontend/.pnpm-store/
 
 .venv/
+
+# Entorno local sin Docker (scripts/dev-local.ps1)
+.devlocal/
