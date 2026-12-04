@@ -33,9 +33,9 @@ const (
 // nada (seed y worker no la necesitan).
 //
 // El registro se hace después de confirmar el cambio y no lo revierte si
-// falla: el error queda en el log. Es una decisión consciente (ver ADR en la
-// evidencia del paso 4): perder una línea de bitácora es preferible a negar
-// una operación válida por un fallo de la bitácora.
+// falla: el error queda en el log. Es una decisión consciente: perder una
+// línea de bitácora es preferible a negar una operación válida por un fallo
+// de la bitácora. Para producción: insertar en la misma transacción (outbox).
 type Auditoria struct {
 	repo AuditoriaRepository
 }
