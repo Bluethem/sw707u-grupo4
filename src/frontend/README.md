@@ -67,6 +67,7 @@ Rutas bajo `/admin/*` — productos, clientes y series. El nav muestra estos enl
 
 | Ruta | Uso |
 |---|---|
+| `/admin/usuarios` | Usuarios de la empresa: crear, editar, cambiar rol, restablecer contraseña, activar/desactivar |
 | `/admin/productos` | Catálogo, stock, activar/desactivar |
 | `/admin/clientes` | Maestro de clientes |
 | `/admin/series` | Series de boleta/factura y correlativo |

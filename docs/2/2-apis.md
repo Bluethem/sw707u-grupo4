@@ -72,6 +72,13 @@ Crear, listar y actualizar usuarios de la empresa.
 
 `PATCH`: `id` obligatorio; opcionales `email`, `password`, `nombre`, `rol`, `activo`.
 
+Reglas de negocio (responden `409` con el motivo en `error`):
+
+- La empresa debe conservar **al menos un administrador activo**: no se puede degradar ni desactivar al último. Dos cambios simultáneos se ponen en fila (bloqueo `FOR UPDATE`), así que tampoco se puede quedar sin administradores por concurrencia.
+- Nadie puede **desactivarse a sí mismo** ni **cambiar su propio rol**. Sí puede cambiar su nombre, correo y contraseña.
+
+Efecto en sesiones abiertas: cada petición autenticada relee al usuario en la base. Un usuario desactivado recibe `401` en su siguiente petición (su sesión se borra), y un cambio de rol se aplica sin volver a iniciar sesión.
+
 ### `POST /api/v1/series` / `GET /api/v1/series` / `PATCH /api/v1/series`
 
 Series de facturación (`boleta` / `factura`).

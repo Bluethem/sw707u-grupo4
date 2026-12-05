@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/redis"
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
@@ -121,7 +120,18 @@ func (a *API) lookupSession(ctx context.Context, token string) (platformauth.Use
 	if session == nil {
 		return platformauth.User{}, platformauth.ErrSessionNotFound
 	}
-	return platformauth.User{ID: session.UserID, EmpresaID: session.EmpresaID, Rol: session.Rol}, nil
+	// Redis solo dice que el token existe. El estado y el rol se leen de la
+	// base en cada petición: así desactivar a alguien o cambiarle el rol tiene
+	// efecto inmediato y no al vencer la sesión (8 h).
+	usuario, err := a.usuarios.Obtener(ctx, session.EmpresaID, session.UserID)
+	if errors.Is(err, gestiondomain.ErrNoEncontrado) || (err == nil && !usuario.Activo) {
+		_ = a.sessions.Delete(ctx, token)
+		return platformauth.User{}, platformauth.ErrSessionNotFound
+	}
+	if err != nil {
+		return platformauth.User{}, err
+	}
+	return platformauth.User{ID: usuario.ID, EmpresaID: usuario.EmpresaID, Rol: string(usuario.Rol)}, nil
 }
 
 func (a *API) health(w http.ResponseWriter, _ *http.Request) {
@@ -245,68 +255,6 @@ func (a *API) actualizarEmpresa(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, empresaResponse(empresa))
 }
 
-func (a *API) crearUsuario(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Email    string            `json:"email"`
-		Password string            `json:"password"`
-		Nombre   string            `json:"nombre"`
-		Rol      gestiondomain.Rol `json:"rol"`
-	}
-	if !decodeJSON(w, r, &input) {
-		return
-	}
-	current, _ := platformauth.UserFromContext(r.Context())
-	usuario, err := a.gestion.CrearUsuario(r.Context(), current.EmpresaID, gestionapp.CrearUsuarioInput{
-		Email: input.Email, Password: input.Password, Nombre: input.Nombre, Rol: input.Rol,
-	})
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, usuarioResponse(usuario))
-}
-
-func (a *API) listarUsuarios(w http.ResponseWriter, r *http.Request) {
-	current, _ := platformauth.UserFromContext(r.Context())
-	usuarios, err := a.gestion.ListarUsuarios(r.Context(), current.EmpresaID)
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	response := make([]any, 0, len(usuarios))
-	for _, usuario := range usuarios {
-		response = append(response, usuarioResponse(usuario))
-	}
-	writeJSON(w, http.StatusOK, response)
-}
-
-func (a *API) actualizarUsuario(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		ID       string             `json:"id"`
-		Email    *string            `json:"email"`
-		Password *string            `json:"password"`
-		Nombre   *string            `json:"nombre"`
-		Rol      *gestiondomain.Rol `json:"rol"`
-		Activo   *bool              `json:"activo"`
-	}
-	if !decodeJSON(w, r, &input) {
-		return
-	}
-	if strings.TrimSpace(input.ID) == "" {
-		writeError(w, http.StatusBadRequest, "id requerido")
-		return
-	}
-	current, _ := platformauth.UserFromContext(r.Context())
-	usuario, err := a.gestion.ActualizarUsuario(r.Context(), current.EmpresaID, input.ID, gestionapp.ActualizarUsuarioInput{
-		Email: input.Email, Password: input.Password, Nombre: input.Nombre, Rol: input.Rol, Activo: input.Activo,
-	})
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, usuarioResponse(usuario))
-}
-
 func (a *API) crearSerie(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Tipo      gestiondomain.TipoSerie `json:"tipo"`
@@ -368,13 +316,6 @@ func empresaResponse(empresa gestiondomain.Empresa) map[string]any {
 	}
 }
 
-func usuarioResponse(usuario gestiondomain.Usuario) map[string]any {
-	return map[string]any{
-		"id": usuario.ID, "empresa_id": usuario.EmpresaID, "email": usuario.Email,
-		"nombre": usuario.Nombre, "rol": usuario.Rol, "activo": usuario.Activo, "creado_en": usuario.CreadoEn,
-	}
-}
-
 func serieResponse(serie gestiondomain.Serie) map[string]any {
 	return map[string]any{
 		"empresa_id": serie.EmpresaID, "tipo": serie.Tipo, "serie": serie.Serie,
@@ -405,6 +346,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "recurso no encontrado")
 	case errors.Is(err, gestiondomain.ErrConflicto):
 		writeError(w, http.StatusConflict, "recurso duplicado")
+	case errors.Is(err, gestiondomain.ErrNoPermitido):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, facturaciondomain.ErrStockInsuficiente):
 		writeError(w, http.StatusConflict, err.Error())
 	default:

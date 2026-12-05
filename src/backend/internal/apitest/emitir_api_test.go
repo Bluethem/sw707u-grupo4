@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"testing"
 
-	redisadapter "github.com/Bluethem/sw707u-grupo4/src/backend/adapters/redis"
 )
 
 type comprobanteAPI struct {
@@ -194,12 +193,7 @@ func TestAPI_ListarComprobantes(t *testing.T) {
 		t.Fatalf("filtro por tipo inesperado: %+v", listado)
 	}
 
-	const tenantBToken = "token-tenant-b"
-	if err := h.sessions.Create(context.Background(), tenantBToken, redisadapter.SessionData{
-		UserID: "usuario-b", EmpresaID: "empresa-b", Rol: "administrador",
-	}); err != nil {
-		t.Fatalf("crear sesion tenant B: %v", err)
-	}
+	tenantBToken := h.SeedOtraEmpresaAdmin(t)
 	res = h.request(t, http.MethodGet, "/api/v1/comprobantes", tenantBToken, nil)
 	requireStatus(t, res, http.StatusOK)
 	decodeResponse(t, res, &listado)

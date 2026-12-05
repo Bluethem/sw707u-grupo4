@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
-	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
@@ -15,14 +14,6 @@ type EmpresaRepository interface {
 	Crear(context.Context, domain.Empresa) (domain.Empresa, error)
 	Obtener(context.Context, string) (domain.Empresa, error)
 	Actualizar(context.Context, domain.Empresa) (domain.Empresa, error)
-}
-
-type UsuarioRepository interface {
-	Crear(context.Context, domain.Usuario) (domain.Usuario, error)
-	Obtener(context.Context, string, string) (domain.Usuario, error)
-	ObtenerPorEmail(context.Context, string) (domain.Usuario, error)
-	Listar(context.Context, string) ([]domain.Usuario, error)
-	Actualizar(context.Context, domain.Usuario) (domain.Usuario, error)
 }
 
 type SerieRepository interface {
@@ -254,91 +245,25 @@ func (s *Service) ActualizarEmpresaMe(ctx context.Context, empresaID string, inp
 	return s.empresas.Actualizar(ctx, empresa)
 }
 
-type CrearUsuarioInput struct {
-	Email    string
-	Password string
-	Nombre   string
-	Rol      domain.Rol
-}
+// La gestión de usuarios se extrajo a usuarios.go (Extract Class, semana 12).
+// Estos métodos se conservan para no romper a quienes ya los usan (seed,
+// harness de pruebas) y delegan en el servicio nuevo.
 
 func (s *Service) CrearUsuario(ctx context.Context, empresaID string, input CrearUsuarioInput) (domain.Usuario, error) {
-	if empresaID == "" {
-		return domain.Usuario{}, fmt.Errorf("%w: empresa requerida", domain.ErrInvalido)
-	}
-	email := domain.NormalizarEmail(input.Email)
-	if err := domain.ValidarEmail(email); err != nil {
-		return domain.Usuario{}, err
-	}
-	if err := domain.ValidarRol(input.Rol); err != nil {
-		return domain.Usuario{}, err
-	}
-	if len(input.Password) < 8 {
-		return domain.Usuario{}, fmt.Errorf("%w: password debe tener al menos 8 caracteres", domain.ErrInvalido)
-	}
-	hash, err := platformauth.HashPassword(input.Password)
-	if err != nil {
-		return domain.Usuario{}, fmt.Errorf("hash password: %w", err)
-	}
-	usuario := domain.Usuario{
-		ID:           uuid.NewString(),
-		EmpresaID:    empresaID,
-		Email:        email,
-		PasswordHash: hash,
-		Nombre:       strings.TrimSpace(input.Nombre),
-		Rol:          input.Rol,
-		Activo:       true,
-	}
-	return s.usuarios.Crear(ctx, usuario)
+	return s.Usuarios().Crear(ctx, empresaID, input)
 }
 
 func (s *Service) ListarUsuarios(ctx context.Context, empresaID string) ([]domain.Usuario, error) {
-	if empresaID == "" {
-		return nil, fmt.Errorf("%w: empresa requerida", domain.ErrInvalido)
-	}
-	return s.usuarios.Listar(ctx, empresaID)
-}
-
-type ActualizarUsuarioInput struct {
-	Email    *string
-	Password *string
-	Nombre   *string
-	Rol      *domain.Rol
-	Activo   *bool
+	return s.Usuarios().Listar(ctx, empresaID)
 }
 
 func (s *Service) ActualizarUsuario(ctx context.Context, empresaID, usuarioID string, input ActualizarUsuarioInput) (domain.Usuario, error) {
-	usuario, err := s.usuarios.Obtener(ctx, empresaID, usuarioID)
-	if err != nil {
-		return domain.Usuario{}, err
-	}
-	if input.Email != nil {
-		usuario.Email = domain.NormalizarEmail(*input.Email)
-		if err := domain.ValidarEmail(usuario.Email); err != nil {
-			return domain.Usuario{}, err
-		}
-	}
-	if input.Password != nil {
-		if len(*input.Password) < 8 {
-			return domain.Usuario{}, fmt.Errorf("%w: password debe tener al menos 8 caracteres", domain.ErrInvalido)
-		}
-		usuario.PasswordHash, err = platformauth.HashPassword(*input.Password)
-		if err != nil {
-			return domain.Usuario{}, fmt.Errorf("hash password: %w", err)
-		}
-	}
-	if input.Nombre != nil {
-		usuario.Nombre = strings.TrimSpace(*input.Nombre)
-	}
-	if input.Rol != nil {
-		if err := domain.ValidarRol(*input.Rol); err != nil {
-			return domain.Usuario{}, err
-		}
-		usuario.Rol = *input.Rol
-	}
-	if input.Activo != nil {
-		usuario.Activo = *input.Activo
-	}
-	return s.usuarios.Actualizar(ctx, usuario)
+	return s.Usuarios().Actualizar(ctx, empresaID, usuarioID, input)
+}
+
+// Usuarios devuelve el servicio de usuarios que comparte el repositorio.
+func (s *Service) Usuarios() *Usuarios {
+	return NewUsuarios(s.usuarios)
 }
 
 type CrearSerieInput struct {

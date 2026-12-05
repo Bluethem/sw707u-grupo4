@@ -210,6 +210,35 @@ func (h *harness) SeedEmpresaAdmin(t *testing.T) seedData {
 	}
 }
 
+// SeedOtraEmpresaAdmin crea una segunda empresa con su administrador y devuelve
+// un token de sesión real, para probar el aislamiento entre empresas. La sesión
+// debe ser de un usuario existente: lookupSession valida al usuario en la base.
+func (h *harness) SeedOtraEmpresaAdmin(t *testing.T) string {
+	t.Helper()
+	empresa, err := h.gestion.CrearEmpresa(context.Background(), gestionapp.CrearEmpresaInput{
+		RUC: "20100070988", RazonSocial: "Empresa B SAC", DomicilioFiscal: "Cusco", Regimen: "general",
+	})
+	if err != nil {
+		t.Fatalf("seed empresa B: %v", err)
+	}
+	admin, err := h.gestion.CrearUsuario(context.Background(), empresa.ID, gestionapp.CrearUsuarioInput{
+		Email: "admin@empresa-b.test", Password: "AdminB123!", Nombre: "Admin B", Rol: gestiondomain.RolAdministrador,
+	})
+	if err != nil {
+		t.Fatalf("seed admin B: %v", err)
+	}
+	token, err := redisadapter.GenerateToken()
+	if err != nil {
+		t.Fatalf("generar token B: %v", err)
+	}
+	if err := h.sessions.Create(context.Background(), token, redisadapter.SessionData{
+		UserID: admin.ID, EmpresaID: empresa.ID, Rol: string(admin.Rol),
+	}); err != nil {
+		t.Fatalf("crear sesion B: %v", err)
+	}
+	return token
+}
+
 func (h *harness) SeedEmisionReady(t *testing.T) seedData {
 	t.Helper()
 	seed := h.SeedEmpresaAdmin(t)

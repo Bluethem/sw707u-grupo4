@@ -7,6 +7,16 @@ y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de 
 
 ## [Unreleased]
 
+### Added
+
+- **Pantalla `/admin/usuarios`** (solo administrador, enlace "Usuarios" en el menú): lista con búsqueda, filtro por rol e inactivos; crear usuario con contraseña temporal generada; editar nombre, correo y rol; restablecer contraseña; desactivar (con confirmación) y reactivar. La fila propia aparece marcada "(tú)" y no permite desactivarse ni cambiarse el rol.
+- Pruebas de caracterización de la API de usuarios (`apitest/usuarios_caracterizacion_test.go`) y de las reglas nuevas (`usuarios_reglas_test.go`, `gestion/domain/usuario_test.go`).
+
+### Changed
+
+- **Gestión de usuarios extraída del servicio de gestión** (Extract Class): `gestion/app/usuarios.go` y `platform/httpapi/usuarios.go`. `Service.CrearUsuario/ListarUsuarios/ActualizarUsuario` delegan en `Usuarios`.
+- `lookupSession` relee al usuario en PostgreSQL en cada petición: desactivar a un usuario cierra sus sesiones al instante y los cambios de rol se aplican sin volver a entrar.
+
 ### Changed
 
 - **UBL 2.1 completo para SUNAT** (`adapters/ubl/invoice.go`), en el orden del XSD:
@@ -24,6 +34,8 @@ y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de 
 
 ### Fixed
 
+- **Una empresa ya no puede quedarse sin administrador.** Antes `PATCH /api/v1/usuarios` permitía degradar o desactivar al único administrador, y dos administradores podían degradarse entre sí al mismo tiempo. Ahora responde `409` y el cambio se hace con bloqueo de filas.
+- Un administrador ya no puede desactivarse ni quitarse el rol a sí mismo (`409`).
 - **El worker ya no envía un XML de relleno a SUNAT.** Antes, si el XML firmado no estaba en el storage, enviaba `<comprobante id="..."/>`. Ahora:
   - Primero intenta **regenerarlo y firmarlo** desde la base de datos (`ProcesadorEnvio.Documentos`). El worker carga el mismo certificado que la API.
   - Si no puede, **falla el trabajo sin llamar a SUNAT**, con un `ultimo_error` claro (por ejemplo `comprobante B001-1: xml firmado no disponible: ...`), y deja el comprobante en `PENDIENTE` para reenviarlo desde el admin.
