@@ -133,8 +133,19 @@ function Save-Pids($pids) {
     ($pids | ConvertTo-Json) | Set-Content -Encoding UTF8 $PidFile
 }
 
-function Test-Proceso([int]$procId) {
-    return [bool](Get-Process -Id $procId -ErrorAction SilentlyContinue)
+# Nombre de proceso esperado por servicio. Windows reutiliza los PID: tras un
+# reinicio, el PID guardado puede ser de otro programa (p. ej. un postgres del
+# sistema). Sin comprobar el nombre, 'start' se negaba a arrancar y 'stop'
+# podia matar un proceso ajeno.
+$ProcesoEsperado = @{ redis = 'devredis'; api = 'api'; worker = 'worker'; web = 'node' }
+
+function Test-Proceso([int]$procId, [string]$servicio = '') {
+    $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
+    if (-not $p) { return $false }
+    if ($servicio -and $ProcesoEsperado.ContainsKey($servicio)) {
+        return $p.ProcessName -ieq $ProcesoEsperado[$servicio]
+    }
+    return $true
 }
 
 function Start-Servicio([string]$nombre, [string]$exe, [string[]]$argumentos, [string]$dir) {
@@ -278,7 +289,7 @@ function Invoke-Start {
 
     $pids = Get-Pids
     foreach ($n in @('api', 'worker', 'web')) {
-        if ($pids.ContainsKey($n) -and (Test-Proceso $pids[$n])) {
+        if ($pids.ContainsKey($n) -and (Test-Proceso $pids[$n] $n)) {
             throw "El servicio '$n' ya esta corriendo (PID $($pids[$n])). Ejecute 'stop' primero."
         }
     }
@@ -305,7 +316,7 @@ function Invoke-Start {
     $pids['worker'] = Start-Servicio 'worker' (Join-Path $Bin 'worker.exe') @() $Backend
     Save-Pids $pids
     Start-Sleep -Seconds 2
-    if (-not (Test-Proceso $pids['worker'])) { throw "El worker se detuvo. Revise $Logs\worker.err.log" }
+    if (-not (Test-Proceso $pids['worker'] 'worker')) { throw "El worker se detuvo. Revise $Logs\worker.err.log" }
     Write-Ok 'worker corriendo'
 
     if (-not $SinFrontend) {
@@ -328,7 +339,7 @@ function Invoke-Stop {
     Write-Paso 'Deteniendo servicios'
     $pids = Get-Pids
     foreach ($n in @('web', 'worker', 'api', 'redis')) {
-        if ($pids.ContainsKey($n) -and (Test-Proceso $pids[$n])) {
+        if ($pids.ContainsKey($n) -and (Test-Proceso $pids[$n] $n)) {
             # /T: next dev lanza procesos hijos.
             cmd /c "taskkill /PID $($pids[$n]) /T /F >nul 2>&1"
             Write-Ok "$n detenido (PID $($pids[$n]))"
@@ -350,7 +361,7 @@ function Invoke-Status {
     foreach ($f in $filas) {
         $estado = 'detenido'
         if ($f.puerto -and (Test-Puerto $f.puerto)) { $estado = "escuchando en $($f.puerto)" }
-        elseif ($pids.ContainsKey($f.n) -and (Test-Proceso $pids[$f.n])) { $estado = "corriendo (PID $($pids[$f.n]))" }
+        elseif ($pids.ContainsKey($f.n) -and (Test-Proceso $pids[$f.n] $f.n)) { $estado = "corriendo (PID $($pids[$f.n]))" }
         '{0,-9} {1}' -f $f.n, $estado
     }
 }
