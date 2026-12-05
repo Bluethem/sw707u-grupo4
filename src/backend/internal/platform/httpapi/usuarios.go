@@ -71,6 +71,14 @@ func (a *API) actualizarUsuario(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	if input.Password != nil {
+		// Restablecer la contraseña cierra las sesiones abiertas de esa persona
+		// (salvo la de quien hace el cambio, si se lo hace a sí mismo).
+		if _, err := a.sessions.DeleteForUser(r.Context(), usuario.ID, current.Token); err != nil {
+			writeDomainError(w, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, usuarioResponse(usuario))
 }
 

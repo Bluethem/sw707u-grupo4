@@ -21,6 +21,7 @@ type SessionStore interface {
 	Create(context.Context, string, redis.SessionData) error
 	Get(context.Context, string) (*redis.SessionData, error)
 	Delete(context.Context, string) error
+	DeleteForUser(ctx context.Context, userID, except string) (int, error)
 }
 
 type Dependencies struct {
@@ -70,6 +71,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	}
 	mux.Handle("POST /api/v1/auth/logout", authenticated(http.HandlerFunc(api.logout)))
 	mux.Handle("GET /api/v1/auth/me", authenticated(http.HandlerFunc(api.me)))
+	mux.Handle("PATCH /api/v1/auth/me", authenticated(http.HandlerFunc(api.actualizarPerfil)))
+	mux.Handle("POST /api/v1/auth/password", authenticated(http.HandlerFunc(api.cambiarPassword)))
 	mux.Handle("POST /api/v1/comprobantes", authenticated(http.HandlerFunc(api.emitirComprobante)))
 	mux.Handle("GET /api/v1/comprobantes/{id}", authenticated(http.HandlerFunc(api.obtenerComprobante)))
 	mux.Handle("GET /api/v1/comprobantes/{id}/pdf", authenticated(http.HandlerFunc(api.descargarPDFComprobante)))

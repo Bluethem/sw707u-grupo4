@@ -115,20 +115,20 @@ export function AppNav() {
         ) : null}
       </nav>
       {profile ? (
-        <span
+        <Link
+          href="/cuenta"
           style={{
-            fontSize: "var(--text-body)",
-            color: "var(--color-warm-gray)",
-            maxWidth: "220px",
+            ...linkStyle("/cuenta"),
+            maxWidth: "240px",
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
           }}
-          title={profile.usuario.email}
+          title={`Mi cuenta (${profile.usuario.email})`}
         >
           {profile.usuario.nombre || profile.usuario.email}
           {profile.rol ? ` · ${profile.rol}` : ""}
-        </span>
+        </Link>
       ) : null}
       <Button variant="ghost" type="button" onClick={() => void handleLogout()}>
         Salir

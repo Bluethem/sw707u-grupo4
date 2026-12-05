@@ -54,6 +54,21 @@ Auth requerida. Invalida la sesión.
 
 Auth requerida. Devuelve usuario + empresa del token (`id`, `email`, `nombre`, `rol`, `empresa_id`, …).
 
+### `PATCH /api/v1/auth/me`
+
+Auth requerida (cajero o admin). Cambia el **propio nombre**: `{ "nombre": "..." }`. Devuelve el usuario. Cualquier otro campo (`rol`, `activo`, `email`) da `400`; esos los cambia un administrador con `PATCH /api/v1/usuarios`.
+
+### `POST /api/v1/auth/password`
+
+Auth requerida (cajero o admin). Cambia la propia contraseña.
+
+```json
+{ "password_actual": "...", "password_nueva": "..." }
+```
+
+- `400` si la actual no es correcta, si la nueva tiene menos de 8 caracteres o si es igual a la actual.
+- Si todo va bien, responde `200` con `{ "sesiones_cerradas": N }`: se cierran las demás sesiones del usuario y la sesión desde la que se cambió sigue abierta.
+
 ---
 
 ## Empresa, usuarios y series (M1) — admin
@@ -76,6 +91,8 @@ Reglas de negocio (responden `409` con el motivo en `error`):
 
 - La empresa debe conservar **al menos un administrador activo**: no se puede degradar ni desactivar al último. Dos cambios simultáneos se ponen en fila (bloqueo `FOR UPDATE`), así que tampoco se puede quedar sin administradores por concurrencia.
 - Nadie puede **desactivarse a sí mismo** ni **cambiar su propio rol**. Sí puede cambiar su nombre, correo y contraseña.
+
+Si el `PATCH` cambia la contraseña de alguien, se cierran todas sus sesiones abiertas.
 
 Efecto en sesiones abiertas: cada petición autenticada relee al usuario en la base. Un usuario desactivado recibe `401` en su siguiente petición (su sesión se borra), y un cambio de rol se aplica sin volver a iniciar sesión.
 

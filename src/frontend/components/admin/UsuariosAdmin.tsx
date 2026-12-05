@@ -321,7 +321,7 @@ export function UsuariosAdmin() {
           if (modal?.mode === "create") {
             setAviso({ texto: `Usuario ${quien} creado. Contraseña temporal:`, password: passwordTemporal });
           } else if (modal?.mode === "password") {
-            setAviso({ texto: `Nueva contraseña temporal de ${quien}:`, password: passwordTemporal });
+            setAviso({ texto: `Se cerraron las sesiones abiertas de ${quien}. Nueva contraseña temporal:`, password: passwordTemporal });
           } else {
             setAviso({ texto: `Cambios de ${quien} guardados.` });
           }

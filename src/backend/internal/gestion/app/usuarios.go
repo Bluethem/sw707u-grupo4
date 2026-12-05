@@ -138,6 +138,42 @@ func (s *Usuarios) Actualizar(ctx context.Context, empresaID, usuarioID string, 
 	})
 }
 
+// CambiarPassword cambia la contraseña del propio usuario: exige la actual.
+func (s *Usuarios) CambiarPassword(ctx context.Context, empresaID, usuarioID, actual, nueva string) error {
+	usuario, err := s.repo.Obtener(ctx, empresaID, usuarioID)
+	if err != nil {
+		return err
+	}
+	if !platformauth.CheckPassword(usuario.PasswordHash, actual) {
+		return fmt.Errorf("%w: la contraseña actual no es correcta", domain.ErrInvalido)
+	}
+	if nueva == actual {
+		return fmt.Errorf("%w: la contraseña nueva debe ser distinta de la actual", domain.ErrInvalido)
+	}
+	hash, err := hashPassword(nueva)
+	if err != nil {
+		return err
+	}
+	_, err = s.repo.Modificar(ctx, empresaID, usuarioID, func(actual domain.Usuario, _ int) (domain.Usuario, error) {
+		actual.PasswordHash = hash
+		return actual, nil
+	})
+	return err
+}
+
+// ActualizarPerfil cambia los datos que cada usuario puede editar de sí mismo.
+// El rol, el estado y el correo solo los cambia un administrador.
+func (s *Usuarios) ActualizarPerfil(ctx context.Context, empresaID, usuarioID, nombre string) (domain.Usuario, error) {
+	nombre = strings.TrimSpace(nombre)
+	if nombre == "" {
+		return domain.Usuario{}, fmt.Errorf("%w: nombre requerido", domain.ErrInvalido)
+	}
+	return s.repo.Modificar(ctx, empresaID, usuarioID, func(actual domain.Usuario, _ int) (domain.Usuario, error) {
+		actual.Nombre = nombre
+		return actual, nil
+	})
+}
+
 func hashPassword(password string) (string, error) {
 	if len(password) < passwordMinima {
 		return "", fmt.Errorf("%w: password debe tener al menos %d caracteres", domain.ErrInvalido, passwordMinima)
