@@ -25,23 +25,30 @@ type SessionStore interface {
 }
 
 type Dependencies struct {
-	Gestion     *gestionapp.Service
-	Usuarios    gestionapp.UsuarioRepository
-	Sessions    SessionStore
-	Emisor        *factapp.Emisor
-	Query         ports.ComprobanteQuery
-	Comprobantes  *factapp.Comprobantes
-	Documentos    *factapp.Documentos
-	Consulta      *factapp.Consulta
-	Resumenes     *factapp.Resumenes
-	Reportes      *factapp.Reportes
-	CORSOrigins   []string
+	Gestion      *gestionapp.Service
+	Usuarios     gestionapp.UsuarioRepository
+	Sessions     SessionStore
+	Emisor       *factapp.Emisor
+	Query        ports.ComprobanteQuery
+	Comprobantes *factapp.Comprobantes
+	Documentos   *factapp.Documentos
+	Consulta     *factapp.Consulta
+	Resumenes    *factapp.Resumenes
+	Reportes     *factapp.Reportes
+	Credenciales *factapp.CredencialesSunat
+	APIKeys      APIKeysStore
+	CORSOrigins  []string
+
+	RateLimiter           RateLimiter
+	RateLimitPerMin       int
+	PublicRateLimitPerMin int
+	LoginRateLimitPerMin  int
 }
 
 type API struct {
-	gestion  *gestionapp.Service
-	usuarios gestionapp.UsuarioRepository
-	sessions SessionStore
+	gestion      *gestionapp.Service
+	usuarios     gestionapp.UsuarioRepository
+	sessions     SessionStore
 	emisor       *factapp.Emisor
 	query        ports.ComprobanteQuery
 	comprobantes *factapp.Comprobantes
@@ -49,6 +56,13 @@ type API struct {
 	consulta     *factapp.Consulta
 	resumenes    *factapp.Resumenes
 	reportes     *factapp.Reportes
+	credenciales *factapp.CredencialesSunat
+	apiKeys      APIKeysStore
+
+	rateLimiter           RateLimiter
+	rateLimitPerMin       int
+	publicRateLimitPerMin int
+	loginRateLimitPerMin  int
 }
 
 func NewAPIHandler(deps Dependencies) http.Handler {
@@ -56,18 +70,27 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		gestion: deps.Gestion, usuarios: deps.Usuarios, sessions: deps.Sessions,
 		emisor: deps.Emisor, query: deps.Query, comprobantes: deps.Comprobantes,
 		documentos: deps.Documentos, consulta: deps.Consulta, resumenes: deps.Resumenes,
-		reportes: deps.Reportes,
+		reportes: deps.Reportes, credenciales: deps.Credenciales,
+		apiKeys:     deps.APIKeys,
+		rateLimiter: deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
+		publicRateLimitPerMin: deps.PublicRateLimitPerMin, loginRateLimitPerMin: deps.LoginRateLimitPerMin,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", api.health)
-	mux.HandleFunc("POST /api/v1/auth/login", api.login)
-	mux.HandleFunc("POST /api/v1/publico/consulta", api.consultaPublica)
-	mux.HandleFunc("GET /api/v1/publico/comprobantes/{id}/pdf", api.descargarPDFPublico)
-	mux.HandleFunc("GET /api/v1/publico/comprobantes/{id}/xml", api.descargarXMLPublico)
+	mux.Handle("POST /api/v1/auth/login", api.limitByIP("login", api.loginRateLimitPerMin, http.HandlerFunc(api.login)))
+	mux.Handle("POST /api/v1/publico/consulta", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.consultaPublica)))
+	mux.Handle("GET /api/v1/publico/comprobantes/{id}/pdf", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarPDFPublico)))
+	mux.Handle("GET /api/v1/publico/comprobantes/{id}/xml", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarXMLPublico)))
 
-	authenticated := platformauth.Authenticate(api.lookupSession)
+	authOnly := platformauth.Authenticate(api.lookupSession)
+	authenticated := func(handler http.Handler) http.Handler {
+		return api.authenticate(authOnly, api.limitByEmpresa("api", api.rateLimitPerMin, handler))
+	}
 	admin := func(handler http.HandlerFunc) http.Handler {
 		return authenticated(platformauth.RequireRole(platformauth.RolAdministrador)(handler))
+	}
+	sessionAdmin := func(handler http.HandlerFunc) http.Handler {
+		return authOnly(api.limitByEmpresa("api", api.rateLimitPerMin, platformauth.RequireRole(platformauth.RolAdministrador)(handler)))
 	}
 	mux.Handle("POST /api/v1/auth/logout", authenticated(http.HandlerFunc(api.logout)))
 	mux.Handle("GET /api/v1/auth/me", authenticated(http.HandlerFunc(api.me)))
@@ -95,6 +118,12 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/auditoria", admin(api.listarAuditoria))
 	mux.Handle("GET /api/v1/empresas/me", admin(api.obtenerEmpresa))
 	mux.Handle("PATCH /api/v1/empresas/me", admin(api.actualizarEmpresa))
+	mux.Handle("GET /api/v1/empresas/me/sunat", sessionAdmin(api.obtenerCredencialesSunat))
+	mux.Handle("PUT /api/v1/empresas/me/sunat", sessionAdmin(api.guardarCredencialesSunat))
+	mux.Handle("DELETE /api/v1/empresas/me/sunat", sessionAdmin(api.eliminarCredencialesSunat))
+	mux.Handle("GET /api/v1/api-keys", sessionAdmin(api.listarAPIKeys))
+	mux.Handle("POST /api/v1/api-keys", sessionAdmin(api.crearAPIKey))
+	mux.Handle("DELETE /api/v1/api-keys/{id}", sessionAdmin(api.desactivarAPIKey))
 	mux.Handle("POST /api/v1/usuarios", admin(api.crearUsuario))
 	mux.Handle("GET /api/v1/usuarios", admin(api.listarUsuarios))
 	mux.Handle("PATCH /api/v1/usuarios", admin(api.actualizarUsuario))

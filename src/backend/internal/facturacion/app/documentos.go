@@ -11,11 +11,12 @@ import (
 )
 
 type Documentos struct {
-	Query   ports.ComprobanteQuery
-	Storage ports.StoragePort
-	Firma   ports.FirmaPort
-	Pdf     ports.PdfPort
-	Empresa func(ctx context.Context, empresaID string) (ruc, razon string, err error)
+	Query    ports.ComprobanteQuery
+	Storage  ports.StoragePort
+	Firma    ports.FirmaPort
+	FirmaFor ports.FirmaResolver
+	Pdf      ports.PdfPort
+	Empresa  func(ctx context.Context, empresaID string) (ruc, razon string, err error)
 }
 
 func (d *Documentos) PDF(ctx context.Context, empresaID, id string) ([]byte, error) {
@@ -88,8 +89,19 @@ func (d *Documentos) emisor(ctx context.Context, empresaID string) (ruc, razon s
 	return ruc, razon
 }
 
+func (d *Documentos) firma(ctx context.Context, empresaID string) (ports.FirmaPort, error) {
+	if d.FirmaFor != nil {
+		return d.FirmaFor.FirmaFor(ctx, empresaID)
+	}
+	return d.Firma, nil
+}
+
 func (d *Documentos) regenerarXML(ctx context.Context, c *domain.Comprobante) ([]byte, error) {
-	if d.Firma == nil {
+	firmador, err := d.firma(ctx, c.EmpresaID)
+	if err != nil {
+		return nil, err
+	}
+	if firmador == nil {
 		return nil, fmt.Errorf("xml no disponible")
 	}
 	emisorRUC, emisorRazon := d.emisor(ctx, c.EmpresaID)
@@ -97,7 +109,7 @@ func (d *Documentos) regenerarXML(ctx context.Context, c *domain.Comprobante) ([
 	if err != nil {
 		return nil, err
 	}
-	firmado, err := d.Firma.FirmarXML(ctx, xmlData)
+	firmado, err := firmador.FirmarXML(ctx, xmlData)
 	if err != nil {
 		return nil, err
 	}

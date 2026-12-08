@@ -19,6 +19,7 @@ type ProcesadorEnvio struct {
 	Resumenes    ports.ResumenStore
 	Storage      ports.StoragePort
 	Sunat        ports.SunatGateway
+	SunatFor     ports.SunatGatewayResolver
 	// Documentos (opcional) regenera y firma el XML desde la base de datos
 	// cuando no está en el storage. Sin él, un XML faltante falla el trabajo.
 	Documentos  *Documentos
@@ -96,7 +97,11 @@ func (p *ProcesadorEnvio) procesarEnvioComprobante(ctx context.Context, job port
 		return err
 	}
 
-	res, err := p.Sunat.Enviar(ctx, c.ID, xml)
+	gw, err := p.gateway(ctx, c.EmpresaID)
+	if err != nil {
+		return p.Outbox.Fail(ctx, job.ID, err.Error())
+	}
+	res, err := gw.Enviar(ctx, c.ID, xml)
 	if err != nil {
 		_ = p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoPendiente)
 		if errors.Is(err, ports.ErrGatewayOcupado) {
@@ -139,7 +144,11 @@ func (p *ProcesadorEnvio) procesarResumenDiario(ctx context.Context, job ports.O
 	}
 
 	payload := []byte(fmt.Sprintf(`{"resumen_id":%q}`, resumenID))
-	res, err := p.Sunat.EnviarResumen(ctx, resumenID, payload)
+	gw, err := p.gatewayDefault()
+	if err != nil {
+		return p.Outbox.Fail(ctx, job.ID, err.Error())
+	}
+	res, err := gw.EnviarResumen(ctx, resumenID, payload)
 	if err != nil {
 		_ = p.Resumenes.UpdateEstado(ctx, resumenID, domain.ResumenPendiente, "")
 		return p.reintentarOFallar(ctx, job, err.Error())
@@ -178,7 +187,11 @@ func (p *ProcesadorEnvio) procesarBajaFactura(ctx context.Context, job ports.Out
 		return p.Outbox.Fail(ctx, job.ID, "comprobante no encontrado")
 	}
 
-	res, err := p.Sunat.EnviarBaja(ctx, c.ID, c.BajaMotivo)
+	gw, err := p.gateway(ctx, c.EmpresaID)
+	if err != nil {
+		return p.Outbox.Fail(ctx, job.ID, err.Error())
+	}
+	res, err := gw.EnviarBaja(ctx, c.ID, c.BajaMotivo)
 	if err != nil {
 		return p.reintentarOFallar(ctx, job, err.Error())
 	}
@@ -258,4 +271,18 @@ func (p *ProcesadorEnvio) now() time.Time {
 		return p.Now()
 	}
 	return time.Now()
+}
+
+func (p *ProcesadorEnvio) gateway(ctx context.Context, empresaID string) (ports.SunatGateway, error) {
+	if p.SunatFor != nil {
+		return p.SunatFor.GatewayFor(ctx, empresaID)
+	}
+	return p.gatewayDefault()
+}
+
+func (p *ProcesadorEnvio) gatewayDefault() (ports.SunatGateway, error) {
+	if p.Sunat == nil {
+		return nil, fmt.Errorf("gateway SUNAT no configurado")
+	}
+	return p.Sunat, nil
 }

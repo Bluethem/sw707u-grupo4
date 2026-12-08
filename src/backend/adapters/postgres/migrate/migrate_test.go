@@ -41,6 +41,9 @@ func TestUp(t *testing.T) {
 		"resumen_comprobantes",
 		"empresas",
 		"usuarios",
+		"empresa_sunat_credenciales",
+		"api_keys",
+		"blobs",
 	}
 	for _, table := range tables {
 		var exists bool

@@ -75,15 +75,15 @@ type ConsultaPublicaCriteria struct {
 }
 
 type ConsultaPublicaMatch struct {
-	ID            string
-	EmpresaID     string
-	Tipo          domain.TipoComprobante
-	Serie         string
-	Numero        int64
-	Estado        domain.EstadoComprobante
-	EmisorRazon   string
-	Total         decimal.Decimal
-	CreadoEn      time.Time
+	ID          string
+	EmpresaID   string
+	Tipo        domain.TipoComprobante
+	Serie       string
+	Numero      int64
+	Estado      domain.EstadoComprobante
+	EmisorRazon string
+	Total       decimal.Decimal
+	CreadoEn    time.Time
 }
 
 type ConsultaPublicaRepository interface {
@@ -139,16 +139,16 @@ type ResumenStore interface {
 }
 
 type OutboxJob struct {
-	ID             int64
-	ComprobanteID  string
-	ReferenciaID   string
-	TipoTrabajo    string
-	Estado         string
-	Intentos       int
-	DisponibleEn   time.Time
-	CreadoEn       time.Time
-	UltimoError    string
-	ActualizadoEn  time.Time
+	ID            int64
+	ComprobanteID string
+	ReferenciaID  string
+	TipoTrabajo   string
+	Estado        string
+	Intentos      int
+	DisponibleEn  time.Time
+	CreadoEn      time.Time
+	UltimoError   string
+	ActualizadoEn time.Time
 }
 
 type OutboxConsumer interface {
@@ -188,4 +188,49 @@ type PdfPort interface {
 type StoragePort interface {
 	Guardar(ctx context.Context, key string, data []byte) error
 	Leer(ctx context.Context, key string) ([]byte, error)
+}
+
+var ErrCredencialesNoConfiguradas = errors.New("credenciales SUNAT no configuradas")
+
+// SunatCredenciales contiene las credenciales descifradas de una empresa.
+type SunatCredenciales struct {
+	EmpresaID     string
+	RUC           string
+	SOLUser       string
+	SOLPassword   string
+	CertPFX       []byte
+	CertPassword  string
+	Env           string
+	MinInterval   time.Duration
+	MaxEnviosDia  int
+	Activo        bool
+	ActualizadoEn time.Time
+}
+
+type SunatCredencialesRepository interface {
+	Obtener(ctx context.Context, empresaID string) (*SunatCredenciales, error)
+	Guardar(ctx context.Context, c SunatCredenciales) error
+	Eliminar(ctx context.Context, empresaID string) error
+}
+
+type FirmaResolver interface {
+	FirmaFor(ctx context.Context, empresaID string) (FirmaPort, error)
+}
+
+type SunatGatewayResolver interface {
+	GatewayFor(ctx context.Context, empresaID string) (SunatGateway, error)
+}
+
+// SunatLimit es la política de ritmo aplicada antes de cada envío a SUNAT.
+type SunatLimit struct {
+	Namespace       string
+	RUC             string
+	MinInterval     time.Duration
+	MaxEnviosDia    int
+	GlobalMaxPerMin int
+}
+
+// RateLimiter devuelve cuánto esperar antes de permitir el envío (0 = permitido).
+type RateLimiter interface {
+	Tomar(ctx context.Context, limit SunatLimit) (time.Duration, error)
 }

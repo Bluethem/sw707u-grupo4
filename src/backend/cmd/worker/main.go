@@ -12,11 +12,15 @@ import (
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/firma"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres/migrate"
+	redisadapter "github.com/Bluethem/sw707u-grupo4/src/backend/adapters/redis"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/storage"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/sunat"
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/config"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/secrets"
 	"github.com/jackc/pgx/v5/pgxpool"
+	redislib "github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -58,12 +62,64 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("firma: %w", err)
 	}
-	blobs := storage.NewFS(cfg.BlobDir)
+
+	var cipher *secrets.Cipher
+	if cfg.SecretsMasterKey != "" {
+		cipher, err = secrets.NewCipher(cfg.SecretsMasterKey)
+		if err != nil {
+			return fmt.Errorf("secrets: %w", err)
+		}
+	} else {
+		log.Printf("advertencia: SECRETS_MASTER_KEY no configurada; no se podrán descifrar credenciales por empresa")
+	}
+	credsRepo := postgres.NewSunatCredencialesRepository(pool, cipher)
+
+	var limiter ports.RateLimiter
+	if cfg.RedisURL != "" {
+		redisOptions, err := redislib.ParseURL(cfg.RedisURL)
+		if err != nil {
+			return fmt.Errorf("redis url: %w", err)
+		}
+		redisClient := redislib.NewClient(redisOptions)
+		defer redisClient.Close()
+		if err := redisClient.Ping(ctx).Err(); err != nil {
+			return fmt.Errorf("redis ping: %w", err)
+		}
+		limiter = redisadapter.NewRedisLimiter(redisClient)
+	} else {
+		log.Printf("advertencia: REDIS_URL no configurada; rate limit SUNAT en memoria")
+	}
+
+	var firmaFallback ports.FirmaPort
+	if firmaMode == "fake" && cfg.SunatAllowFake {
+		firmaFallback = firmaPort
+	}
+	firmaResolver := &firma.TenantResolver{Repo: credsRepo, Fallback: firmaFallback}
+
+	var sunatFallback ports.SunatGateway
+	if sel.Mode == "fake" && cfg.SunatAllowFake {
+		sunatFallback = sel.Gateway
+	}
+	sunatResolver := &sunat.TenantResolver{
+		Repo:            credsRepo,
+		Fallback:        sunatFallback,
+		AllowProduction: cfg.SunatAllowProduction,
+		GlobalMaxPerMin: cfg.SunatGlobalMaxPerMin,
+		Limiter:         limiter,
+	}
+
+	var blobs ports.StoragePort
+	if cfg.BlobBackend == "postgres" || cfg.BlobBackend == "db" {
+		blobs = storage.NewPostgres(pool)
+	} else {
+		blobs = storage.NewFS(cfg.BlobDir)
+	}
 	empresas := postgres.NewEmpresaRepository(pool)
 	documentos := &factapp.Documentos{
-		Query:   postgres.NewComprobanteQuery(pool),
-		Storage: blobs,
-		Firma:   firmaPort,
+		Query:    postgres.NewComprobanteQuery(pool),
+		Storage:  blobs,
+		Firma:    firmaPort,
+		FirmaFor: firmaResolver,
 		Empresa: func(ctx context.Context, empresaID string) (string, string, error) {
 			e, err := empresas.Obtener(ctx, empresaID)
 			if err != nil {
@@ -80,6 +136,7 @@ func run() error {
 		Storage:      blobs,
 		Documentos:   documentos,
 		Sunat:        sel.Gateway,
+		SunatFor:     sunatResolver,
 		BatchSize:    cfg.WorkerBatchSize,
 		MaxIntentos:  cfg.WorkerMaxIntentos,
 		BackoffBase:  cfg.WorkerBackoffBase,
@@ -90,13 +147,18 @@ func run() error {
 
 	log.Printf("worker started (poll=%s batch=%d max_intentos=%d %s firma=%s)",
 		cfg.WorkerPollInterval, cfg.WorkerBatchSize, cfg.WorkerMaxIntentos, sunat.MustExplain(sel), firmaMode)
+	if cfg.WorkerPaused {
+		log.Printf("worker pausado por WORKER_PAUSED")
+	}
 
 	for {
 		if runCtx.Err() != nil {
 			break
 		}
-		if err := procesador.RunOnce(runCtx); err != nil {
-			log.Printf("worker run once: %v", err)
+		if !cfg.WorkerPaused {
+			if err := procesador.RunOnce(runCtx); err != nil {
+				log.Printf("worker run once: %v", err)
+			}
 		}
 		select {
 		case <-runCtx.Done():

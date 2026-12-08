@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/secrets"
 )
 
 const (
@@ -25,6 +27,7 @@ type Config struct {
 	WorkerBatchSize    int
 	WorkerMaxIntentos  int
 	WorkerBackoffBase  time.Duration
+	WorkerPaused       bool
 	SunatFakeMode      string
 	BlobDir            string
 	FrontendPublicURL  string
@@ -37,7 +40,17 @@ type Config struct {
 	SunatWSURL           string
 	SunatEnv             string
 	SunatAllowProduction bool
+	SunatAllowFake       bool
 	SunatMinInterval     time.Duration
+	SunatGlobalMaxPerMin int
+
+	BlobBackend string
+
+	RateLimitPerMin       int
+	PublicRateLimitPerMin int
+	LoginRateLimitPerMin  int
+
+	SecretsMasterKey string
 }
 
 func Load() (Config, error) {
@@ -69,6 +82,20 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("WORKER_BACKOFF_BASE: %w", err)
 	}
+	workerPaused, err := strconv.ParseBool(getenv("WORKER_PAUSED", "false"))
+	if err != nil {
+		return Config{}, fmt.Errorf("WORKER_PAUSED: %w", err)
+	}
+
+	httpAddr := strings.TrimSpace(os.Getenv("HTTP_ADDR"))
+	if httpAddr == "" {
+		if port := strings.TrimSpace(os.Getenv("PORT")); port != "" {
+			httpAddr = ":" + port
+		}
+	}
+	if httpAddr == "" {
+		httpAddr = ":8080"
+	}
 
 	minIntervalStr := getenv("SUNAT_MIN_INTERVAL", "30s")
 	minInterval, err := time.ParseDuration(minIntervalStr)
@@ -80,30 +107,60 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("SUNAT_ALLOW_PRODUCTION: %w", err)
 	}
+	allowFake, err := strconv.ParseBool(getenv("SUNAT_ALLOW_FAKE", "true"))
+	if err != nil {
+		return Config{}, fmt.Errorf("SUNAT_ALLOW_FAKE: %w", err)
+	}
+
+	globalMax, err := strconv.Atoi(getenv("SUNAT_GLOBAL_MAX_PER_MIN", "2"))
+	if err != nil {
+		return Config{}, fmt.Errorf("SUNAT_GLOBAL_MAX_PER_MIN: %w", err)
+	}
+
+	rateLimit, err := strconv.Atoi(getenv("RATE_LIMIT_PER_MIN", "60"))
+	if err != nil {
+		return Config{}, fmt.Errorf("RATE_LIMIT_PER_MIN: %w", err)
+	}
+	publicRateLimit, err := strconv.Atoi(getenv("PUBLIC_RATE_LIMIT_PER_MIN", "20"))
+	if err != nil {
+		return Config{}, fmt.Errorf("PUBLIC_RATE_LIMIT_PER_MIN: %w", err)
+	}
+	loginRateLimit, err := strconv.Atoi(getenv("LOGIN_RATE_LIMIT_PER_MIN", "10"))
+	if err != nil {
+		return Config{}, fmt.Errorf("LOGIN_RATE_LIMIT_PER_MIN: %w", err)
+	}
 
 	cfg := Config{
-		HTTPAddr:             getenv("HTTP_ADDR", ":8080"),
-		DatabaseURL:          os.Getenv("DATABASE_URL"),
-		RedisURL:             os.Getenv("REDIS_URL"),
-		SessionTTL:           ttl,
-		MigrateOnStart:       migrateOnStart,
-		CORSOrigins:          parseCORSOrigins(getenv("CORS_ORIGINS", "http://localhost:3000")),
-		WorkerPollInterval:   pollInterval,
-		WorkerBatchSize:      batchSize,
-		WorkerMaxIntentos:    maxIntentos,
-		WorkerBackoffBase:    backoffBase,
-		SunatFakeMode:        getenv("SUNAT_FAKE_MODE", "accept"),
-		BlobDir:              getenv("BLOB_DIR", "./data/blobs"),
-		FrontendPublicURL:    getenv("FRONTEND_PUBLIC_URL", "http://localhost:3000"),
-		SunatRUC:             strings.TrimSpace(os.Getenv("SUNAT_RUC")),
-		SunatSOLUser:         strings.TrimSpace(os.Getenv("SUNAT_SOL_USER")),
-		SunatSOLPassword:     os.Getenv("SUNAT_SOL_PASSWORD"),
-		SunatCertPath:        strings.TrimSpace(os.Getenv("SUNAT_CERT_PATH")),
-		SunatCertPassword:    os.Getenv("SUNAT_CERT_PASSWORD"),
-		SunatWSURL:           strings.TrimSpace(os.Getenv("SUNAT_WS_URL")),
-		SunatEnv:             strings.ToLower(strings.TrimSpace(getenv("SUNAT_ENV", "beta"))),
-		SunatAllowProduction: allowProd,
-		SunatMinInterval:     minInterval,
+		HTTPAddr:              httpAddr,
+		DatabaseURL:           os.Getenv("DATABASE_URL"),
+		RedisURL:              os.Getenv("REDIS_URL"),
+		SessionTTL:            ttl,
+		MigrateOnStart:        migrateOnStart,
+		CORSOrigins:           parseCORSOrigins(getenv("CORS_ORIGINS", "http://localhost:3000")),
+		WorkerPollInterval:    pollInterval,
+		WorkerBatchSize:       batchSize,
+		WorkerMaxIntentos:     maxIntentos,
+		WorkerBackoffBase:     backoffBase,
+		WorkerPaused:          workerPaused,
+		SunatFakeMode:         getenv("SUNAT_FAKE_MODE", "accept"),
+		BlobDir:               getenv("BLOB_DIR", "./data/blobs"),
+		FrontendPublicURL:     getenv("FRONTEND_PUBLIC_URL", "http://localhost:3000"),
+		SunatRUC:              strings.TrimSpace(os.Getenv("SUNAT_RUC")),
+		SunatSOLUser:          strings.TrimSpace(os.Getenv("SUNAT_SOL_USER")),
+		SunatSOLPassword:      os.Getenv("SUNAT_SOL_PASSWORD"),
+		SunatCertPath:         strings.TrimSpace(os.Getenv("SUNAT_CERT_PATH")),
+		SunatCertPassword:     os.Getenv("SUNAT_CERT_PASSWORD"),
+		SunatWSURL:            strings.TrimSpace(os.Getenv("SUNAT_WS_URL")),
+		SunatEnv:              strings.ToLower(strings.TrimSpace(getenv("SUNAT_ENV", "beta"))),
+		SunatAllowProduction:  allowProd,
+		SunatAllowFake:        allowFake,
+		SunatMinInterval:      minInterval,
+		SunatGlobalMaxPerMin:  globalMax,
+		BlobBackend:           strings.ToLower(strings.TrimSpace(getenv("BLOB_BACKEND", "fs"))),
+		RateLimitPerMin:       rateLimit,
+		PublicRateLimitPerMin: publicRateLimit,
+		LoginRateLimitPerMin:  loginRateLimit,
+		SecretsMasterKey:      strings.TrimSpace(os.Getenv("SECRETS_MASTER_KEY")),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
@@ -154,6 +211,17 @@ func (c Config) ResolveSunatEndpoint() (mode, url string, err error) {
 func (c Config) ValidateAPI() error {
 	if c.RedisURL == "" {
 		return fmt.Errorf("REDIS_URL is required")
+	}
+	return nil
+}
+
+// ValidateSecrets exige una clave maestra válida para cifrar credenciales.
+func (c Config) ValidateSecrets() error {
+	if c.SecretsMasterKey == "" {
+		return fmt.Errorf("SECRETS_MASTER_KEY is required")
+	}
+	if _, err := secrets.NewCipher(c.SecretsMasterKey); err != nil {
+		return fmt.Errorf("SECRETS_MASTER_KEY: %w", err)
 	}
 	return nil
 }

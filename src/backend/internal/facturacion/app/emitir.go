@@ -42,6 +42,7 @@ type Emisor struct {
 	Comps     ports.ComprobanteRepository
 	Outbox    ports.OutboxPublisher
 	Firma     ports.FirmaPort
+	FirmaFor  ports.FirmaResolver
 	PDF       ports.PdfPort
 	Storage   ports.StoragePort
 	Empresas  EmpresaReader
@@ -195,7 +196,7 @@ func (e *Emisor) generarRepresentaciones(ctx context.Context, c *domain.Comproba
 			emisorRUC, emisorRazon = ruc, razon
 		}
 	}
-	if e.Firma != nil {
+	if e.Firma != nil || e.FirmaFor != nil {
 		if err := e.guardarXML(ctx, c, emisorRUC, emisorRazon); err != nil {
 			log.Printf("emision: %s: xml no generado: %v", ref, err)
 		}
@@ -212,15 +213,29 @@ func (e *Emisor) generarRepresentaciones(ctx context.Context, c *domain.Comproba
 	}
 }
 
+func (e *Emisor) firma(ctx context.Context, empresaID string) (ports.FirmaPort, error) {
+	if e.FirmaFor != nil {
+		return e.FirmaFor.FirmaFor(ctx, empresaID)
+	}
+	return e.Firma, nil
+}
+
 func (e *Emisor) guardarXML(ctx context.Context, c *domain.Comprobante, emisorRUC, emisorRazon string) error {
 	if e.Storage == nil {
 		return fmt.Errorf("storage no configurado")
+	}
+	firmador, err := e.firma(ctx, c.EmpresaID)
+	if err != nil {
+		return err
+	}
+	if firmador == nil {
+		return fmt.Errorf("firma no configurada")
 	}
 	xml, err := ubl.Generar(c, emisorRUC, emisorRazon)
 	if err != nil {
 		return err
 	}
-	firmado, err := e.Firma.FirmarXML(ctx, xml)
+	firmado, err := firmador.FirmarXML(ctx, xml)
 	if err != nil {
 		return fmt.Errorf("firma: %w", err)
 	}

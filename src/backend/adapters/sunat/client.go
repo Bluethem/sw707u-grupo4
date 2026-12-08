@@ -62,11 +62,32 @@ type Client struct {
 	HTTPClient  *http.Client
 	Mode        string // beta|production (solo informativo)
 
+	Limiter         ports.RateLimiter
+	MaxEnviosDia    int
+	GlobalMaxPerMin int
+	Namespace       string
+
 	mu       sync.Mutex
 	lastCall time.Time
 }
 
-func (c *Client) waitRateLimit(_ context.Context) error {
+func (c *Client) waitRateLimit(ctx context.Context) error {
+	if c.Limiter != nil {
+		espera, err := c.Limiter.Tomar(ctx, ports.SunatLimit{
+			Namespace:       c.Namespace,
+			RUC:             c.RUC,
+			MinInterval:     c.MinInterval,
+			MaxEnviosDia:    c.MaxEnviosDia,
+			GlobalMaxPerMin: c.GlobalMaxPerMin,
+		})
+		if err != nil {
+			return err
+		}
+		if espera > 0 {
+			return rateLimitError{espera: espera}
+		}
+		return nil
+	}
 	if c.MinInterval <= 0 {
 		return nil
 	}

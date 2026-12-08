@@ -18,9 +18,11 @@ import (
 	redisadapter "github.com/Bluethem/sw707u-grupo4/src/backend/adapters/redis"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/storage"
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/config"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/secrets"
 	"github.com/jackc/pgx/v5/pgxpool"
 	redislib "github.com/redis/go-redis/v9"
 )
@@ -94,8 +96,33 @@ func run() error {
 	}
 	log.Printf("firma=%s", firmaMode)
 
+	var cipher *secrets.Cipher
+	if cfg.SecretsMasterKey != "" {
+		cipher, err = secrets.NewCipher(cfg.SecretsMasterKey)
+		if err != nil {
+			return fmt.Errorf("secrets: %w", err)
+		}
+	} else {
+		log.Printf("advertencia: SECRETS_MASTER_KEY no configurada; no se podrán descifrar credenciales por empresa")
+	}
+	credsRepo := postgres.NewSunatCredencialesRepository(pool, cipher)
+	var firmaFallback ports.FirmaPort
+	if firmaMode == "fake" && cfg.SunatAllowFake {
+		firmaFallback = firmaPort
+	}
+	firmaResolver := &firma.TenantResolver{Repo: credsRepo, Fallback: firmaFallback}
+	credencialesSvc := &factapp.CredencialesSunat{Repo: credsRepo, AllowProduction: cfg.SunatAllowProduction}
+	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
+
 	uow := postgres.NewUnitOfWork(pool)
 	comprobantes := postgres.NewComprobante()
+	var blobs ports.StoragePort
+	if cfg.BlobBackend == "postgres" || cfg.BlobBackend == "db" {
+		blobs = storage.NewPostgres(pool)
+	} else {
+		blobs = storage.NewFS(cfg.BlobDir)
+	}
+
 	emisor := &factapp.Emisor{
 		UoW:       uow,
 		Stock:     postgres.NewStock(),
@@ -104,8 +131,9 @@ func run() error {
 		Comps:     comprobantes,
 		Outbox:    postgres.NewOutbox(),
 		Firma:     firmaPort,
+		FirmaFor:  firmaResolver,
 		PDF:       pdf.New(cfg.FrontendPublicURL),
-		Storage:   storage.NewFS(cfg.BlobDir),
+		Storage:   blobs,
 		Empresas:  emisorEmpresaReader{repo: empresas},
 	}
 	query := postgres.NewComprobanteQuery(pool)
@@ -119,7 +147,7 @@ func run() error {
 	}
 	empresaReader := emisorEmpresaReader{repo: empresas}
 	documentosSvc := &factapp.Documentos{
-		Query: query, Storage: emisor.Storage, Firma: emisor.Firma, Pdf: emisor.PDF,
+		Query: query, Storage: emisor.Storage, Firma: emisor.Firma, FirmaFor: firmaResolver, Pdf: emisor.PDF,
 		Empresa: func(ctx context.Context, empresaID string) (string, string, error) {
 			return empresaReader.Obtener(ctx, empresaID)
 		},
@@ -131,6 +159,11 @@ func run() error {
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc, CORSOrigins: cfg.CORSOrigins,
+		Credenciales:    credencialesSvc,
+		APIKeys:         apiKeysRepo,
+		RateLimiter:     redisadapter.NewRedisLimiter(redisClient),
+		RateLimitPerMin: cfg.RateLimitPerMin, PublicRateLimitPerMin: cfg.PublicRateLimitPerMin,
+		LoginRateLimitPerMin: cfg.LoginRateLimitPerMin,
 	})
 
 	server := &http.Server{

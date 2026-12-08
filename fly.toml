@@ -1,0 +1,41 @@
+app = "flowfacture-api"
+primary_region = "iad"
+
+[build]
+  dockerfile = "src/backend/Dockerfile.fly"
+
+[deploy]
+  release_command = "/bin/sh -lc 'DATABASE_URL=$DATABASE_URL_UNPOOLED /app/migrate'"
+
+[env]
+  HTTP_ADDR = ":8080"
+  MIGRATE_ON_START = "false"
+  BLOB_BACKEND = "postgres"
+  SUNAT_ENV = "beta"
+  SUNAT_ALLOW_PRODUCTION = "false"
+  SUNAT_ALLOW_FAKE = "false"
+  SUNAT_GLOBAL_MAX_PER_MIN = "2"
+  RATE_LIMIT_PER_MIN = "60"
+  PUBLIC_RATE_LIMIT_PER_MIN = "20"
+  LOGIN_RATE_LIMIT_PER_MIN = "10"
+  WORKER_PAUSED = "false"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+[checks]
+  [checks.health]
+    grace_period = "10s"
+    interval = "15s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+    type = "http"

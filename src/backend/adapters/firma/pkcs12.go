@@ -32,6 +32,13 @@ func NewPKCS12FromFile(path, password string) (*PKCS12, error) {
 	if err != nil {
 		return nil, fmt.Errorf("firma: leer cert: %w", err)
 	}
+	return NewPKCS12FromBytes(raw, password)
+}
+
+func NewPKCS12FromBytes(raw []byte, password string) (*PKCS12, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("firma: certificado vacio")
+	}
 	key, cert, err := pkcs12.Decode(raw, password)
 	if err != nil {
 		return nil, fmt.Errorf("firma: decode pkcs12: %w", err)

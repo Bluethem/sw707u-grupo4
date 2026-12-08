@@ -1,6 +1,8 @@
 package config_test
 
 import (
+	"bytes"
+	"encoding/base64"
 	"testing"
 	"time"
 
@@ -33,6 +35,7 @@ func TestLoad_DefaultsAndEnv(t *testing.T) {
 
 func TestLoad_DefaultHTTPAddr(t *testing.T) {
 	t.Setenv("HTTP_ADDR", "")
+	t.Setenv("PORT", "")
 	t.Setenv("DATABASE_URL", "postgres://x")
 	t.Setenv("REDIS_URL", "redis://localhost:6379/0")
 	t.Setenv("SESSION_TTL", "")
@@ -194,5 +197,153 @@ func TestLoad_SunatMinIntervalDefault(t *testing.T) {
 	}
 	if cfg.SunatMinInterval != 30*time.Second {
 		t.Fatalf("SunatMinInterval=%v", cfg.SunatMinInterval)
+	}
+}
+
+func TestLoad_SecretsMasterKey(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("SECRETS_MASTER_KEY", "clave-configurada")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SecretsMasterKey != "clave-configurada" {
+		t.Fatalf("SecretsMasterKey=%q", cfg.SecretsMasterKey)
+	}
+}
+
+func TestLoad_SunatGlobalMaxPerMin(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("SUNAT_GLOBAL_MAX_PER_MIN", "")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SunatGlobalMaxPerMin != 2 {
+		t.Fatalf("default SunatGlobalMaxPerMin=%d want 2", cfg.SunatGlobalMaxPerMin)
+	}
+	t.Setenv("SUNAT_GLOBAL_MAX_PER_MIN", "5")
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SunatGlobalMaxPerMin != 5 {
+		t.Fatalf("SunatGlobalMaxPerMin=%d want 5", cfg.SunatGlobalMaxPerMin)
+	}
+}
+
+func TestLoad_RateLimits(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("RATE_LIMIT_PER_MIN", "")
+	t.Setenv("PUBLIC_RATE_LIMIT_PER_MIN", "")
+	t.Setenv("LOGIN_RATE_LIMIT_PER_MIN", "")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RateLimitPerMin != 60 || cfg.PublicRateLimitPerMin != 20 || cfg.LoginRateLimitPerMin != 10 {
+		t.Fatalf("defaults api=%d public=%d login=%d", cfg.RateLimitPerMin, cfg.PublicRateLimitPerMin, cfg.LoginRateLimitPerMin)
+	}
+
+	t.Setenv("RATE_LIMIT_PER_MIN", "5")
+	t.Setenv("PUBLIC_RATE_LIMIT_PER_MIN", "6")
+	t.Setenv("LOGIN_RATE_LIMIT_PER_MIN", "7")
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RateLimitPerMin != 5 || cfg.PublicRateLimitPerMin != 6 || cfg.LoginRateLimitPerMin != 7 {
+		t.Fatalf("overrides api=%d public=%d login=%d", cfg.RateLimitPerMin, cfg.PublicRateLimitPerMin, cfg.LoginRateLimitPerMin)
+	}
+}
+
+func TestLoad_BlobBackend(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("BLOB_BACKEND", "")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BlobBackend != "fs" {
+		t.Fatalf("default BlobBackend=%q want fs", cfg.BlobBackend)
+	}
+	t.Setenv("BLOB_BACKEND", "postgres")
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BlobBackend != "postgres" {
+		t.Fatalf("BlobBackend=%q want postgres", cfg.BlobBackend)
+	}
+}
+
+func TestLoad_HTTPAddrFromPORT(t *testing.T) {
+	t.Setenv("HTTP_ADDR", "")
+	t.Setenv("PORT", "3000")
+	t.Setenv("DATABASE_URL", "postgres://x")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTPAddr != ":3000" {
+		t.Fatalf("HTTPAddr=%q want :3000", cfg.HTTPAddr)
+	}
+}
+
+func TestLoad_WorkerPaused(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("WORKER_PAUSED", "true")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.WorkerPaused {
+		t.Fatal("WorkerPaused=false want true")
+	}
+}
+
+func TestLoad_SunatAllowFake(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("SUNAT_ALLOW_FAKE", "")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.SunatAllowFake {
+		t.Fatal("default SunatAllowFake=false want true")
+	}
+	t.Setenv("SUNAT_ALLOW_FAKE", "false")
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SunatAllowFake {
+		t.Fatal("SunatAllowFake=true want false")
+	}
+}
+
+func TestConfig_ValidateSecrets(t *testing.T) {
+	valid := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x01}, 32))
+	cases := []struct {
+		name    string
+		key     string
+		wantErr bool
+	}{
+		{name: "missing", key: "", wantErr: true},
+		{name: "not base64", key: "no-es-base64!!", wantErr: true},
+		{name: "wrong size", key: base64.StdEncoding.EncodeToString([]byte("corta")), wantErr: true},
+		{name: "valid", key: valid, wantErr: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Config{SecretsMasterKey: tc.key}
+			err := cfg.ValidateSecrets()
+			if tc.wantErr && err == nil {
+				t.Fatal("expected error")
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
 	}
 }
