@@ -23,23 +23,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
-          fetch-depth: 2
-
-      - name: Detectar cambios de backend
-        id: changes
-        run: |
-          if git diff --name-only HEAD^ HEAD | grep -Eq '^(src/backend/|fly\.toml$|src/backend/Dockerfile\.fly$|src/backend/start\.sh$)'; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "backend=false" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Setup flyctl
-        if: steps.changes.outputs.backend == 'true'
         uses: superfly/flyctl-actions/setup-flyctl@master
 
       - name: Deploy a Fly
-        if: steps.changes.outputs.backend == 'true'
         run: flyctl deploy --remote-only --ha=false --release-command-timeout 300
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
