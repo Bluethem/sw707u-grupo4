@@ -12,7 +12,9 @@
   --color-cyan-signal: #3ba6f1;
   --color-cyan-edge: #3398e1;
 
-  /* Typography — stacks (next/font sets --font-inter / --font-inter-tight on html) */
+  /* Typography — stacks (fuentes self-hosted con @fontsource) */
+  --font-inter: "Inter";
+  --font-inter-tight: "Inter Tight";
   --font-family-display: var(--font-inter-tight), ui-sans-serif, system-ui, sans-serif;
   --font-family-body: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
