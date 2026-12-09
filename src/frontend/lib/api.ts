@@ -11,6 +11,7 @@ export class ApiError extends Error {
     message: string,
     public status: number,
     public body?: unknown,
+    public retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -82,7 +83,13 @@ export async function apiFetch<T>(
         message = obj.message;
       }
     }
-    throw new ApiError(message, res.status, parsed);
+    const retryHeader = Number(res.headers.get("Retry-After"));
+    throw new ApiError(
+      message,
+      res.status,
+      parsed,
+      Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : undefined,
+    );
   }
 
   return parsed as T;

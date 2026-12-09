@@ -1,14 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
-import { apiFetch } from "@/lib/api";
-import { homePathForRol, isAuthenticated } from "@/lib/auth";
-
-type MeResponse = {
-  usuario: { email: string; nombre: string; rol: string };
-  rol: string;
-};
+import { useEffect, type ReactNode } from "react";
+import { homePathForRol } from "@/lib/auth";
+import { AuthErrorPanel } from "./AuthErrorPanel";
+import { useAuth } from "./AuthProvider";
 
 type Props = {
   roles: string[];
@@ -18,37 +14,29 @@ type Props = {
 /** Exige una sesión con uno de los roles indicados; si no, redirige a su home. */
 export function RequireRole({ roles, children }: Props) {
   const router = useRouter();
-  const [allowed, setAllowed] = useState(false);
+  const { me, loading, error, refresh } = useAuth();
   const rolesKey = roles.join(",");
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      router.replace("/login");
+    if (loading) return;
+    if (!me) {
+      if (!error || error.status === 401 || error.status === 403) {
+        router.replace("/login");
+      }
       return;
     }
+    if (!rolesKey.split(",").includes(me.rol)) {
+      router.replace(homePathForRol(me.rol));
+    }
+  }, [loading, me, error, rolesKey, router]);
 
-    let cancelled = false;
-    apiFetch<MeResponse>("/api/v1/auth/me")
-      .then((data) => {
-        if (cancelled) return;
-        if (!rolesKey.split(",").includes(data.rol)) {
-          router.replace(homePathForRol(data.rol));
-          return;
-        }
-        setAllowed(true);
-      })
-      .catch(() => {
-        if (!cancelled) router.replace("/login");
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [router, rolesKey]);
-
-  if (!allowed) {
+  if (loading) return null;
+  if (!me) {
+    if (error && error.status !== 401 && error.status !== 403) {
+      return <AuthErrorPanel error={error} onRetry={() => void refresh()} />;
+    }
     return null;
   }
-
+  if (!rolesKey.split(",").includes(me.rol)) return null;
   return <>{children}</>;
 }

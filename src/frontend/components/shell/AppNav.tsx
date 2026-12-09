@@ -1,16 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { ApiError, apiFetch } from "@/lib/api";
-import { clearToken, getRol, homePathForRol, setRol } from "@/lib/auth";
+import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui";
-
-type MeResponse = {
-  usuario: { email: string; nombre: string; rol: string };
-  rol: string;
-};
+import { homePathForRol } from "@/lib/auth";
+import { useAuth } from "./AuthProvider";
 
 const navLinkBase: React.CSSProperties = {
   fontSize: "var(--text-body)",
@@ -21,49 +15,13 @@ const navLinkBase: React.CSSProperties = {
 
 export function AppNav() {
   const pathname = usePathname();
-  const router = useRouter();
-  const [profile, setProfile] = useState<MeResponse | null>(null);
-  // El rol se cachea al iniciar sesión: así el menú correcto aparece desde el
-  // primer render y no se muestra el de cajero mientras responde /auth/me.
-  const [rol, setRolState] = useState<string | null>(() => getRol());
-
-  useEffect(() => {
-    let cancelled = false;
-    apiFetch<MeResponse>("/api/v1/auth/me")
-      .then((data) => {
-        if (cancelled) return;
-        setProfile(data);
-        setRolState(data.rol);
-        setRol(data.rol);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        if (err instanceof ApiError && err.status === 401) {
-          clearToken();
-          router.replace("/login");
-          return;
-        }
-        // Si la API no responde, no degradamos el menú a cajero: mantenemos el
-        // rol cacheado y solo perdemos el nombre visible.
-        setProfile(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [router]);
-
-  async function handleLogout() {
-    try {
-      await apiFetch("/api/v1/auth/logout", { method: "POST" });
-    } catch {
-      /* session may already be invalid */
-    }
-    clearToken();
-    router.replace("/login");
-  }
+  const { me, rol, logout } = useAuth();
 
   function linkStyle(href: string): React.CSSProperties {
-    const active = pathname === href || pathname.startsWith(`${href}/`);
+    const active =
+      href === "/admin"
+        ? pathname === "/admin"
+        : pathname === href || pathname.startsWith(`${href}/`);
     return {
       ...navLinkBase,
       color: active ? "var(--color-ink-black)" : "var(--color-warm-gray)",
@@ -100,6 +58,11 @@ export function AppNav() {
         Flow<span className="highlight-span">Facture</span>
       </Link>
       <nav style={{ display: "flex", gap: "var(--spacing-8)", flexWrap: "wrap" }}>
+        {esAdmin ? (
+          <Link href="/admin" style={linkStyle("/admin")}>
+            Dashboard
+          </Link>
+        ) : null}
         {rol !== null && rol !== "desarrollador" ? (
           <>
             <Link href="/caja" style={linkStyle("/caja")}>
@@ -152,7 +115,7 @@ export function AppNav() {
           </>
         ) : null}
       </nav>
-      {profile ? (
+      {me ? (
         <Link
           href="/cuenta"
           style={{
@@ -162,13 +125,13 @@ export function AppNav() {
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
           }}
-          title={`Mi cuenta (${profile.usuario.email})`}
+          title={`Mi cuenta (${me.usuario.email})`}
         >
-          {profile.usuario.nombre || profile.usuario.email}
-          {profile.rol ? ` · ${profile.rol}` : ""}
+          {me.usuario.nombre || me.usuario.email}
+          {me.rol ? ` · ${me.rol}` : ""}
         </Link>
       ) : null}
-      <Button variant="ghost" type="button" onClick={() => void handleLogout()}>
+      <Button variant="ghost" type="button" onClick={() => void logout()}>
         Salir
       </Button>
     </header>

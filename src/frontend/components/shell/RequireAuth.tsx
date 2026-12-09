@@ -1,24 +1,27 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
-import { isAuthenticated } from "@/lib/auth";
+import { useEffect, type ReactNode } from "react";
+import { AuthErrorPanel } from "./AuthErrorPanel";
+import { useAuth } from "./AuthProvider";
 
 export function RequireAuth({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const [allowed, setAllowed] = useState(false);
+  const { me, loading, error, refresh } = useAuth();
 
   useEffect(() => {
-    if (!isAuthenticated()) {
+    if (loading) return;
+    if (!me && (!error || error.status === 401 || error.status === 403)) {
       router.replace("/login");
-      return;
     }
-    setAllowed(true);
-  }, [router]);
+  }, [loading, me, error, router]);
 
-  if (!allowed) {
+  if (loading) return null;
+  if (!me) {
+    if (error && error.status !== 401 && error.status !== 403) {
+      return <AuthErrorPanel error={error} onRetry={() => void refresh()} />;
+    }
     return null;
   }
-
   return <>{children}</>;
 }
