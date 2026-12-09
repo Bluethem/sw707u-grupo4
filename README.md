@@ -75,6 +75,26 @@ docker compose -f docker-compose.yml -f docker-compose.sunat-sim.yml up --build
 | Administrador | `admin@flowfacture.local` | `Admin123!` |
 | Cajero | `cajero@flowfacture.local` | `Cajero123!` |
 
+### Solicitudes de acceso (empresas externas)
+
+El alta de una empresa externa se hace por solicitud y aprobación:
+
+1. La empresa entra a `http://localhost:3000/solicitar-acceso` y registra su RUC, razón social y responsable.
+2. Un `superadmin` aprueba en `/plataforma/solicitudes`. Al aprobar se crean la empresa, su administrador, las series `B001`/`F001` y una API key; las credenciales se muestran una sola vez.
+
+Para crear el primer superadmin:
+
+```bash
+docker compose --profile tools run --rm \
+  -e SUPERADMIN_EMAIL=super@flowfacture.local \
+  -e SUPERADMIN_PASSWORD='Super123!' \
+  -e SUPERADMIN_NOMBRE=Superadmin \
+  -e SUPERADMIN_EMPRESA_RUC=20100070970 \
+  superadmin
+```
+
+El comando es idempotente: si el correo ya existe, lo promueve a `superadmin` y actualiza la contraseña.
+
 ---
 
 ## Estructura del repositorio

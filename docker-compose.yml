@@ -40,6 +40,23 @@ services:
         condition: service_healthy
     restart: "no"
 
+  # Herramienta puntual: crea/promueve un superadmin bajo una empresa existente.
+  # Uso: docker compose --profile tools run --rm superadmin
+  superadmin:
+    profiles: ["tools"]
+    build:
+      context: ./src/backend
+      args:
+        CMD_PATH: ./cmd/superadmin
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://ff:ff@postgres:5432/flowfacture?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   api:
     build:
       context: ./src/backend
