@@ -117,7 +117,7 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("SUNAT_GLOBAL_MAX_PER_MIN: %w", err)
 	}
 
-	rateLimit, err := strconv.Atoi(getenv("RATE_LIMIT_PER_MIN", "60"))
+	rateLimit, err := strconv.Atoi(getenv("RATE_LIMIT_PER_MIN", "120"))
 	if err != nil {
 		return Config{}, fmt.Errorf("RATE_LIMIT_PER_MIN: %w", err)
 	}

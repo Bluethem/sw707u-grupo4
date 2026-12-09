@@ -112,6 +112,12 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 			return api.sessionAuth(roles, handler)
 		}
 	}
+	authOnly := platformauth.Authenticate(api.lookupSession)
+	sinLimite := func(roles ...string) func(http.HandlerFunc) http.Handler {
+		return func(handler http.HandlerFunc) http.Handler {
+			return api.sessionSinLimite(authOnly, roles, handler)
+		}
+	}
 	apiOrSession := func(scope string, roles ...string) func(http.HandlerFunc) http.Handler {
 		return func(handler http.HandlerFunc) http.Handler {
 			return api.authz(scope, roles, handler)
@@ -123,8 +129,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		}
 	}
 
-	mux.Handle("POST /api/v1/auth/logout", session(todos...)(api.logout))
-	mux.Handle("GET /api/v1/auth/me", session(todos...)(api.me))
+	mux.Handle("POST /api/v1/auth/logout", sinLimite(todos...)(api.logout))
+	mux.Handle("GET /api/v1/auth/me", sinLimite(todos...)(api.me))
 	mux.Handle("PATCH /api/v1/auth/me", session(todos...)(api.actualizarPerfil))
 	mux.Handle("POST /api/v1/auth/password", session(todos...)(api.cambiarPassword))
 

@@ -29,6 +29,18 @@ func (a *API) limitByEmpresa(scope string, limit int, next http.Handler) http.Ha
 	}, next)
 }
 
+// limitByUsuario aísla el límite de la UI por persona: dos usuarios de la
+// misma empresa no se consumen el cupo entre sí.
+func (a *API) limitByUsuario(scope string, limit int, next http.Handler) http.Handler {
+	return a.limit(scope, limit, func(r *http.Request) string {
+		user, ok := platformauth.UserFromContext(r.Context())
+		if !ok || user.ID == "" {
+			return "anon"
+		}
+		return "usuario:" + user.ID
+	}, next)
+}
+
 func (a *API) limit(scope string, limit int, keyFn func(*http.Request) string, next http.Handler) http.Handler {
 	if a.rateLimiter == nil || limit <= 0 {
 		return next

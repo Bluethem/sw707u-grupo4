@@ -36,8 +36,14 @@ func (a *API) authzKeyOnly(scope string, next http.Handler) http.Handler {
 func (a *API) sessionAuth(roles []string, next http.Handler) http.Handler {
 	guard := platformauth.RequireRole(roles...)
 	return platformauth.Authenticate(a.lookupSession)(
-		a.limitByEmpresa("api", a.rateLimitPerMin, guard(next)),
+		a.limitByUsuario("api", a.rateLimitPerMin, guard(next)),
 	)
+}
+
+// sessionSinLimite se usa solo para endpoints de identidad que el frontend
+// necesita en cada navegación (/auth/me) o al cerrar sesión.
+func (a *API) sessionSinLimite(authOnly func(http.Handler) http.Handler, roles []string, next http.Handler) http.Handler {
+	return authOnly(platformauth.RequireRole(roles...)(next))
 }
 
 func (a *API) serveAPIKey(w http.ResponseWriter, r *http.Request, scope string, next http.Handler) {
