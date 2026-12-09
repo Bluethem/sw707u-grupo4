@@ -14,10 +14,10 @@ ALTER TABLE api_keys
   ADD CONSTRAINT api_keys_daily_request_limit_check
   CHECK (daily_request_limit > 0);
 
--- Las keys existentes conservan la superficie de negocio que ya usaban, pero
--- dejan de ser administradores: el rol de máquina ahora es "integracion".
+-- Las keys anteriores solo tienen hash, así que no se pueden reemitir con sus
+-- scopes. Se revocan: el tenant debe crear una nueva key (portal o cmd/tenant).
 UPDATE api_keys
-SET scopes = '["comprobantes:write","comprobantes:read","catalogo:read","catalogo:write","clientes:write","clientes:read"]'::jsonb
+SET activo = false
 WHERE scopes = '[]'::jsonb;
 
 -- Consultas de consumo diario: comprobantes emitidos por empresa.
