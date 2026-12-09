@@ -34,8 +34,9 @@ export function homePathForRol(rol?: string): string {
     case "desarrollador":
       return "/developers/api-keys";
     case "administrador":
-    case "superadmin":
       return "/admin";
+    case "superadmin":
+      return "/plataforma/solicitudes";
     default:
       return "/caja";
   }

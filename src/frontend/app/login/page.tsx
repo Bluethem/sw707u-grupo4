@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -104,6 +105,12 @@ export default function LoginPage() {
             {submitting ? "Ingresando…" : "Iniciar sesión"}
           </Button>
         </form>
+        <p style={{ textAlign: "center", margin: "var(--spacing-16) 0 0", fontSize: "13px", color: "var(--color-warm-gray)" }}>
+          ¿Tu empresa aún no tiene cuenta?{" "}
+          <Link href="/solicitar-acceso" style={{ color: "var(--color-cyan-edge)" }}>
+            Solicita acceso
+          </Link>
+        </p>
       </Card>
     </main>
   );

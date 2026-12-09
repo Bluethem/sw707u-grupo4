@@ -74,6 +74,7 @@ export function AppNav() {
 
   const esAdmin = rol === "administrador" || rol === "superadmin";
   const esDesarrollador = rol === "desarrollador" || rol === "superadmin";
+  const esSuperadmin = rol === "superadmin";
 
   return (
     <header
@@ -112,6 +113,11 @@ export function AppNav() {
         {esDesarrollador ? (
           <Link href="/developers/api-keys" style={linkStyle("/developers")}>
             Desarrollo
+          </Link>
+        ) : null}
+        {esSuperadmin ? (
+          <Link href="/plataforma/solicitudes" style={linkStyle("/plataforma")}>
+            Plataforma
           </Link>
         ) : null}
         {esAdmin ? (
