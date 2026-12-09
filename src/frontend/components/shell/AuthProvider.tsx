@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
 import { clearToken, getRol, getToken, setRol as cacheRol } from "@/lib/auth";
 import type { RolUsuario, UsuarioItem } from "@/lib/usuarios";
-
 export type MeResponse = {
   usuario: UsuarioItem;
   empresa: { razon_social: string; ruc: string };
@@ -20,7 +19,7 @@ export type AuthError = {
 
 type AuthContextValue = {
   me: MeResponse | null;
-  rol: string | null;
+  rol: RolUsuario | null;
   loading: boolean;
   error: AuthError | null;
   refresh: () => Promise<MeResponse | null>;
@@ -52,7 +51,7 @@ function aError(e: unknown): AuthError {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [me, setMe] = useState<MeResponse | null>(null);
-  const [rol, setRol] = useState<string | null>(() => getRol());
+  const [rol, setRol] = useState<RolUsuario | null>(() => getRol() as RolUsuario | null);
   const [loading, setLoading] = useState(() => getToken() !== null);
   const [error, setError] = useState<AuthError | null>(null);
 

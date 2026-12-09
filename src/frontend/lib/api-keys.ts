@@ -31,6 +31,8 @@ export type APIKeyItem = {
   rate_limit_per_min: number;
   daily_request_limit: number;
   activo: boolean;
+  creado_por?: string | null;
+  creado_por_email?: string;
   creado_en: string;
   ultimo_uso_en?: string | null;
 };

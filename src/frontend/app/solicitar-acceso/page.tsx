@@ -67,7 +67,7 @@ export default function SolicitarAccesoPage() {
         </h1>
         <p style={{ ...ayuda, marginTop: "var(--spacing-8)", marginBottom: "var(--spacing-24)" }}>
           Emite boletas y facturas a SUNAT con el RUC y las credenciales de tu empresa. Revisaremos la solicitud y
-          te entregaremos el acceso del administrador y una API key.
+          te entregaremos el acceso del administrador. El responsable técnico crea la API key desde el portal.
         </p>
 
         {enviada ? (
@@ -109,8 +109,8 @@ export default function SolicitarAccesoPage() {
               required
             />
             <p style={ayuda}>
-              La cuenta de administrador se crea al aprobar la solicitud; te mostraremos la contraseña temporal y la
-              API key una sola vez.
+              La cuenta de administrador se crea al aprobar la solicitud; te mostraremos la contraseña temporal una
+              sola vez. Después, el administrador crea un usuario desarrollador para generar la API key.
             </p>
             {error ? (
               <p role="alert" style={{ margin: 0, color: "var(--color-error-text)" }}>

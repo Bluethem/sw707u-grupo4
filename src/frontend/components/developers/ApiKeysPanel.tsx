@@ -219,6 +219,7 @@ export function ApiKeysPanel() {
                   <th style={thStyle}>Key</th>
                   <th style={thStyle}>Scopes</th>
                   <th style={thStyle}>Límites</th>
+                  <th style={thStyle}>Creada por</th>
                   <th style={thStyle}>Último uso</th>
                   <th style={thStyle}>Estado</th>
                   <th style={thStyle}>Acciones</th>
@@ -247,6 +248,7 @@ export function ApiKeysPanel() {
                     <td style={tdStyle}>
                       {item.rate_limit_per_min}/min · {item.daily_request_limit}/día
                     </td>
+                    <td style={tdStyle}>{item.creado_por_email || "—"}</td>
                     <td style={tdStyle}>{fecha(item.ultimo_uso_en)}</td>
                     <td style={tdStyle}>
                       <span

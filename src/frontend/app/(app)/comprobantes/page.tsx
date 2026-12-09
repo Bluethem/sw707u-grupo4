@@ -3,8 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { AppNav } from "@/components/shell/AppNav";
-import { RequireAuth } from "@/components/shell/RequireAuth";
 import { Badge, isBadgeStatus } from "@/components/ui/Badge";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { ComprobanteItem, Paginated, TipoComprobante } from "@/lib/caja-types";
@@ -124,18 +122,7 @@ export default function ComprobantesPage() {
   const canNext = offset + PAGE_SIZE < total;
 
   return (
-    <RequireAuth>
-      <AppNav />
-      <main
-        style={{
-          display: "block",
-          width: "100%",
-          minHeight: "calc(100vh - 57px)",
-          padding: "var(--spacing-16)",
-          maxWidth: "var(--page-max-width)",
-          margin: "0 auto",
-        }}
-      >
+    <>
         <h1
           style={{
             margin: "0 0 var(--spacing-16)",
@@ -326,8 +313,7 @@ export default function ComprobantesPage() {
             </>
           )}
         </div>
-      </main>
-    </RequireAuth>
+    </>
   );
 }
 

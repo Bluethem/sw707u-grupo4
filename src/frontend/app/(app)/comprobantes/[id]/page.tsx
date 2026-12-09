@@ -3,18 +3,13 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AppNav } from "@/components/shell/AppNav";
-import { RequireAuth } from "@/components/shell/RequireAuth";
 import { Button } from "@/components/ui";
 import { Badge, isBadgeStatus } from "@/components/ui/Badge";
+import { useAuth } from "@/components/shell/AuthProvider";
 import { ApiError, apiFetch, getApiBaseUrl } from "@/lib/api";
 import { getToken } from "@/lib/auth";
 import type { ComprobanteItem } from "@/lib/caja-types";
 import { formatMoneyDecimal } from "@/lib/money";
-
-type MeResponse = {
-  rol: string;
-};
 
 function canReenviar(estado: string): boolean {
   return estado === "PENDIENTE" || estado === "ENVIADO";
@@ -60,30 +55,17 @@ export default function ComprobanteDetallePage() {
   const params = useParams();
   const router = useRouter();
   const id = typeof params.id === "string" ? params.id : "";
+  const { rol } = useAuth();
+  const isAdmin = rol === "administrador" || rol === "superadmin";
 
   const [comp, setComp] = useState<ComprobanteItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>();
   const [polling, setPolling] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
   const [actionBusy, setActionBusy] = useState<"reenviar" | "baja" | null>(null);
   const [downloadBusy, setDownloadBusy] = useState<"pdf" | "xml" | "cdr" | null>(null);
   const [cdrBlocked, setCdrBlocked] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    apiFetch<MeResponse>("/api/v1/auth/me")
-      .then((me) => {
-        if (!cancelled) setIsAdmin(me.rol === "administrador");
-      })
-      .catch(() => {
-        if (!cancelled) setIsAdmin(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -270,18 +252,7 @@ export default function ComprobanteDetallePage() {
   const showBaja = isAdmin && comp ? canSolicitarBaja(comp.tipo, comp.estado) : false;
 
   return (
-    <RequireAuth>
-      <AppNav />
-      <main
-        style={{
-          display: "block",
-          width: "100%",
-          minHeight: "calc(100vh - 57px)",
-          padding: "var(--spacing-16)",
-          maxWidth: "var(--page-max-width)",
-          margin: "0 auto",
-        }}
-      >
+    <>
         <p style={{ margin: "0 0 var(--spacing-12)" }}>
           <Link href="/comprobantes" style={{ color: "var(--color-cyan-edge)", fontSize: "var(--text-body)" }}>
             ← Comprobantes
@@ -521,7 +492,6 @@ export default function ComprobanteDetallePage() {
             </div>
           </>
         ) : null}
-      </main>
-    </RequireAuth>
+    </>
   );
 }

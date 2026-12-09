@@ -2,21 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { apiFetch } from "@/lib/api";
-import { homePathForRol, isAuthenticated } from "@/lib/auth";
+import { useAuth } from "@/components/shell/AuthProvider";
+import { homePathForRol } from "@/lib/auth";
 
 export default function HomePage() {
   const router = useRouter();
+  const { me, loading } = useAuth();
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      router.replace("/login");
-      return;
-    }
-    apiFetch<{ rol: string }>("/api/v1/auth/me")
-      .then((me) => router.replace(homePathForRol(me.rol)))
-      .catch(() => router.replace("/caja"));
-  }, [router]);
+    if (loading) return;
+    router.replace(me ? homePathForRol(me.rol) : "/login");
+  }, [loading, me, router]);
 
   return null;
 }

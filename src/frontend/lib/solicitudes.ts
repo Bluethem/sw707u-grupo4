@@ -19,8 +19,6 @@ export type CredencialesTenant = {
   razon_social: string;
   admin_email: string;
   admin_password: string;
-  api_key: string;
-  api_key_id: string;
 };
 
 export const ESTADO_LABEL: Record<EstadoSolicitud, string> = {

@@ -142,7 +142,8 @@ export function SolicitudesPanel() {
             Solicitudes de acceso
           </h1>
           <p style={{ margin: "4px 0 0", color: "var(--color-warm-gray)" }}>
-            Empresas externas que piden usar la API. Al aprobar se crea su empresa, admin, series y API key.
+            Empresas externas que piden usar la API. Al aprobar se crea su empresa, admin y series. La API key la
+            crea después el desarrollador del tenant.
           </p>
         </div>
         <label style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-4)" }}>
@@ -246,8 +247,8 @@ export function SolicitudesPanel() {
 
       <ModalShell open={aprobar !== null} title="Aprobar solicitud" onClose={() => setAprobar(null)}>
         <p style={{ margin: "0 0 var(--spacing-12)" }}>
-          Se creará la empresa <strong>{aprobar?.razon_social}</strong> (RUC {aprobar?.ruc}) con su administrador,
-          series B001/F001 y una API key. Las credenciales se mostrarán una sola vez.
+          Se creará la empresa <strong>{aprobar?.razon_social}</strong> (RUC {aprobar?.ruc}) con su administrador y
+          las series B001/F001. La API key no se crea aquí: la genera el usuario desarrollador del tenant.
         </p>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "var(--spacing-8)" }}>
           <Button type="button" variant="ghost" onClick={() => setAprobar(null)} disabled={guardando}>
@@ -295,7 +296,7 @@ export function SolicitudesPanel() {
         maxWidth={620}
       >
         <p style={{ margin: "0 0 var(--spacing-12)", color: "var(--color-error-text)" }}>
-          La contraseña y la API key no se volverán a mostrar. Guárdalas antes de cerrar.
+          La contraseña no se volverá a mostrar. Guárdala antes de cerrar.
         </p>
         {credenciales ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-12)" }}>
@@ -303,7 +304,6 @@ export function SolicitudesPanel() {
               ["Empresa", `${credenciales.razon_social} (RUC ${credenciales.ruc})`],
               ["Admin", credenciales.admin_email],
               ["Contraseña temporal", credenciales.admin_password],
-              ["API key", credenciales.api_key],
             ].map(([label, valor]) => (
               <div key={label} style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-4)" }}>
                 <span style={{ fontSize: "12px", color: "var(--color-warm-gray)" }}>{label}</span>
