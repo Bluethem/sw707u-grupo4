@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
-import { homePathForRol, isAuthenticated, setToken } from "@/lib/auth";
+import { homePathForRol, isAuthenticated, setRol, setToken } from "@/lib/auth";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,7 +16,10 @@ export default function LoginPage() {
   useEffect(() => {
     if (!isAuthenticated()) return;
     apiFetch<{ rol: string }>("/api/v1/auth/me")
-      .then((me) => router.replace(homePathForRol(me.rol)))
+      .then((me) => {
+        setRol(me.rol);
+        router.replace(homePathForRol(me.rol));
+      })
       .catch(() => router.replace("/caja"));
   }, [router]);
 
@@ -32,6 +35,7 @@ export default function LoginPage() {
       });
       setToken(data.token);
       const me = await apiFetch<{ rol: string }>("/api/v1/auth/me");
+      setRol(me.rol);
       router.replace(homePathForRol(me.rol));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {

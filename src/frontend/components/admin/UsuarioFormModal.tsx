@@ -139,7 +139,7 @@ export function UsuarioFormModal({ open, mode, usuario, esUnoMismo, rolesPermiti
                   : rol === "administrador"
                     ? "Acceso completo: catálogo, series, usuarios, bajas y reportes."
                     : rol === "desarrollador"
-                      ? "Acceso al portal de desarrolladores: API keys, consumo y documentación."
+                      ? "Miembro interno de esta empresa: administra API keys y consumo; emite con el RUC de la organización."
                       : rol === "superadmin"
                         ? "Plataforma completa y operación de su propia empresa."
                         : "Vende en caja, emite comprobantes y consulta."}

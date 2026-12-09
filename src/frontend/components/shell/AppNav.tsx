@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api";
-import { clearToken, homePathForRol } from "@/lib/auth";
+import { ApiError, apiFetch } from "@/lib/api";
+import { clearToken, getRol, homePathForRol, setRol } from "@/lib/auth";
 import { Button } from "@/components/ui";
 
 type MeResponse = {
@@ -23,20 +23,34 @@ export function AppNav() {
   const pathname = usePathname();
   const router = useRouter();
   const [profile, setProfile] = useState<MeResponse | null>(null);
+  // El rol se cachea al iniciar sesión: así el menú correcto aparece desde el
+  // primer render y no se muestra el de cajero mientras responde /auth/me.
+  const [rol, setRolState] = useState<string | null>(() => getRol());
 
   useEffect(() => {
     let cancelled = false;
     apiFetch<MeResponse>("/api/v1/auth/me")
       .then((data) => {
-        if (!cancelled) setProfile(data);
+        if (cancelled) return;
+        setProfile(data);
+        setRolState(data.rol);
+        setRol(data.rol);
       })
-      .catch(() => {
-        if (!cancelled) setProfile(null);
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          clearToken();
+          router.replace("/login");
+          return;
+        }
+        // Si la API no responde, no degradamos el menú a cajero: mantenemos el
+        // rol cacheado y solo perdemos el nombre visible.
+        setProfile(null);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [router]);
 
   async function handleLogout() {
     try {
@@ -58,7 +72,6 @@ export function AppNav() {
     };
   }
 
-  const rol = profile?.rol;
   const esAdmin = rol === "administrador" || rol === "superadmin";
   const esDesarrollador = rol === "desarrollador" || rol === "superadmin";
 
@@ -74,7 +87,7 @@ export function AppNav() {
       }}
     >
       <Link
-        href={homePathForRol(profile?.rol)}
+        href={homePathForRol(rol ?? undefined)}
         style={{
           fontFamily: "var(--font-family-display)",
           fontSize: "var(--text-subheading)",
@@ -86,7 +99,7 @@ export function AppNav() {
         Flow<span className="highlight-span">Facture</span>
       </Link>
       <nav style={{ display: "flex", gap: "var(--spacing-8)", flexWrap: "wrap" }}>
-        {rol !== "desarrollador" ? (
+        {rol !== null && rol !== "desarrollador" ? (
           <>
             <Link href="/caja" style={linkStyle("/caja")}>
               Caja
