@@ -350,8 +350,8 @@ export function ApiKeysPanel() {
 
       <ModalShell open={revocar !== null} title="Revocar API key" onClose={() => setRevocar(null)}>
         <p style={{ margin: "0 0 var(--spacing-12)" }}>
-          {revocar?.nombre || revocar?.key_prefix} dejará de autenticar de inmediato. La documentación seguirá
-          disponible, pero tu integración recibirá 401 hasta que uses otra key.
+          {revocar?.nombre || revocar?.key_prefix} dejará de autenticar de inmediato. También se desactivarán sus
+          webhooks y se cancelarán las entregas pendientes. Tu integración recibirá 401 hasta que uses otra key.
         </p>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "var(--spacing-8)" }}>
           <Button type="button" variant="ghost" onClick={() => setRevocar(null)}>

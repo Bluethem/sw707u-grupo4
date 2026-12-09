@@ -72,6 +72,9 @@ func (a *API) aprobarSolicitudAcceso(w http.ResponseWriter, r *http.Request) {
 			log.Printf("invitacion admin %s: %v", credenciales.AdminEmail, err)
 		}
 	}
+	a.auditarPlataforma(r.Context(), current, "solicitud.aprobar_empresa", "solicitud_acceso", r.PathValue("id"), map[string]any{
+		"empresa_id": credenciales.EmpresaID, "ruc": credenciales.RUC,
+	})
 	writeJSON(w, http.StatusOK, credenciales)
 }
 
@@ -100,6 +103,9 @@ func (a *API) rechazarSolicitudAcceso(w http.ResponseWriter, r *http.Request) {
 			log.Printf("notificar rechazo %s: %v", solicitud.AdminEmail, err)
 		}
 	}
+	a.auditarPlataforma(r.Context(), current, "solicitud.rechazar_empresa", "solicitud_acceso", solicitud.ID, map[string]any{
+		"motivo": solicitud.MotivoRechazo,
+	})
 	writeJSON(w, http.StatusOK, solicitud)
 }
 

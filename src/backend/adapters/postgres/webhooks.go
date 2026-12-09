@@ -64,9 +64,10 @@ func (r *WebhookRepository) Claim(ctx context.Context, limit int) ([]webhooks.En
 	}
 	rows, err := r.pool.Query(ctx, `
 		WITH lote AS (
-			SELECT id FROM webhook_entregas
-			WHERE estado = 'pending' AND disponible_en <= now()
-			ORDER BY creado_en
+			SELECT w.id FROM webhook_entregas w
+			WHERE w.estado = 'pending' AND w.disponible_en <= now()
+			  AND EXISTS (SELECT 1 FROM api_keys k WHERE k.id = w.api_key_id AND k.activo)
+			ORDER BY w.creado_en
 			LIMIT $1
 			FOR UPDATE SKIP LOCKED
 		)
@@ -177,12 +178,12 @@ func (r *WebhookRepository) Configurar(
 		UPDATE api_keys
 		SET webhook_url = $3, webhook_events = $4, webhook_activo = $5,
 		    webhook_secret = CASE WHEN $6 <> '' THEN $6 ELSE webhook_secret END
-		WHERE id = $2 AND empresa_id = $1
+		WHERE id = $2 AND empresa_id = $1 AND activo
 		RETURNING webhook_secret`,
 		empresaID, apiKeyID, url, eventsJSON, activo, secret,
 	).Scan(&result)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", fmt.Errorf("api key no encontrada")
+		return "", webhooks.ErrAPIKeyInactiva
 	}
 	if err != nil {
 		return "", fmt.Errorf("configurar webhook: %w", err)
@@ -228,14 +229,18 @@ func (r *WebhookRepository) EliminarConfig(ctx context.Context, empresaID, apiKe
 
 func (r *WebhookRepository) ObtenerSecreto(ctx context.Context, empresaID, apiKeyID string) (string, error) {
 	var secret string
+	var activo bool
 	err := r.pool.QueryRow(ctx, `
-		SELECT webhook_secret FROM api_keys WHERE id = $2 AND empresa_id = $1`,
-		empresaID, apiKeyID).Scan(&secret)
+		SELECT webhook_secret, activo FROM api_keys WHERE id = $2 AND empresa_id = $1`,
+		empresaID, apiKeyID).Scan(&secret, &activo)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", fmt.Errorf("api key no encontrada")
 	}
 	if err != nil {
 		return "", fmt.Errorf("obtener secreto webhook: %w", err)
+	}
+	if !activo {
+		return "", webhooks.ErrAPIKeyInactiva
 	}
 	return secret, nil
 }

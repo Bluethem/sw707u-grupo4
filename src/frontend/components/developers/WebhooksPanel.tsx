@@ -49,8 +49,9 @@ export function WebhooksPanel() {
   useEffect(() => {
     apiFetch<APIKeyItem[]>("/api/v1/api-keys")
       .then((lista) => {
-        setKeys(Array.isArray(lista) ? lista : []);
-        if (lista.length > 0) setSelected(lista[0].id);
+        const activas = (Array.isArray(lista) ? lista : []).filter((key) => key.activo);
+        setKeys(activas);
+        if (activas.length > 0) setSelected(activas[0].id);
       })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 401) router.replace("/login");

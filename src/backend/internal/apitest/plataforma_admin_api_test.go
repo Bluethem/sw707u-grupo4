@@ -91,4 +91,24 @@ func TestAPI_PlataformaEmpresasYUsuarios(t *testing.T) {
 	if _, status := h.login(t, seed.AdminEmail, reset.Password); status != http.StatusOK {
 		t.Fatalf("login con password reseteada=%d want 200", status)
 	}
+
+	res = h.request(t, http.MethodGet, "/api/v1/plataforma/auditoria", superToken, nil)
+	requireStatus(t, res, http.StatusOK)
+	var auditoria []struct {
+		Accion     string `json:"accion"`
+		ActorEmail string `json:"actor_email"`
+	}
+	decodeResponse(t, res, &auditoria)
+	acciones := map[string]bool{}
+	for _, item := range auditoria {
+		acciones[item.Accion] = true
+		if item.ActorEmail != platform.Email {
+			t.Fatalf("actor_email=%q want %q", item.ActorEmail, platform.Email)
+		}
+	}
+	for _, esperada := range []string{"empresa.actualizar", "usuario.actualizar", "usuario.reset_password"} {
+		if !acciones[esperada] {
+			t.Fatalf("falta auditoria %s: %v", esperada, acciones)
+		}
+	}
 }

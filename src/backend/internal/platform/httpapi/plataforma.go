@@ -63,6 +63,8 @@ func (a *API) actualizarEmpresaPlataforma(w http.ResponseWriter, r *http.Request
 		}
 	}
 	log.Printf("plataforma: empresa %s activa=%v", id, *input.Activa)
+	current, _ := platformauth.UserFromContext(r.Context())
+	a.auditarPlataforma(r.Context(), current, "empresa.actualizar", "empresa", id, map[string]any{"activa": *input.Activa})
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "activa": *input.Activa})
 }
 
@@ -103,6 +105,8 @@ func (a *API) actualizarUsuarioPlataforma(w http.ResponseWriter, r *http.Request
 		return
 	}
 	log.Printf("plataforma: usuario %s activo=%v", id, *input.Activo)
+	current, _ := platformauth.UserFromContext(r.Context())
+	a.auditarPlataforma(r.Context(), current, "usuario.actualizar", "usuario", id, map[string]any{"activo": *input.Activo})
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "activo": *input.Activo})
 }
 
@@ -134,6 +138,9 @@ func (a *API) resetPasswordUsuarioPlataforma(w http.ResponseWriter, r *http.Requ
 	current, _ := platformauth.UserFromContext(r.Context())
 	a.enviarInvitacionUsuario(r.Context(), current, usuario)
 	log.Printf("plataforma: reset password usuario %s (%s)", usuario.ID, usuario.Email)
+	a.auditarPlataforma(r.Context(), current, "usuario.reset_password", "usuario", usuario.ID, map[string]any{
+		"email": usuario.Email,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": usuario.ID, "email": usuario.Email,
 		"password_temporal": password, "sesiones_cerradas": closed,

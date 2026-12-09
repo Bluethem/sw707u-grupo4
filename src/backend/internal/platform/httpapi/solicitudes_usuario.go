@@ -126,6 +126,9 @@ func (a *API) aprobarSolicitudDesarrollador(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	a.enviarInvitacionUsuario(r.Context(), current, usuario)
+	a.auditarPlataforma(r.Context(), current, "solicitud.aprobar_desarrollador", "solicitud_desarrollador", solicitud.ID, map[string]any{
+		"email": solicitud.Email, "empresa_id": solicitud.EmpresaID,
+	})
 	solicitud.Estado = plataformadomain.SolicitudUsuarioAprobada
 	writeJSON(w, http.StatusOK, map[string]any{
 		"solicitud": solicitud, "usuario": usuarioResponse(usuario),
@@ -157,6 +160,9 @@ func (a *API) rechazarSolicitudDesarrollador(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	a.notificarRechazoDesarrollador(r.Context(), solicitud, motivo)
+	a.auditarPlataforma(r.Context(), current, "solicitud.rechazar_desarrollador", "solicitud_desarrollador", solicitud.ID, map[string]any{
+		"email": solicitud.Email, "motivo": motivo,
+	})
 	writeJSON(w, http.StatusOK, solicitud)
 }
 

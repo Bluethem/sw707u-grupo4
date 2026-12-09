@@ -96,10 +96,26 @@ func (r *APIKeysRepository) Listar(ctx context.Context, empresaID string) ([]pla
 }
 
 func (r *APIKeysRepository) Desactivar(ctx context.Context, empresaID, id string) error {
-	if _, err := r.pool.Exec(ctx,
-		`UPDATE api_keys SET activo = false WHERE empresa_id = $1 AND id = $2`, empresaID, id,
-	); err != nil {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin desactivar api key: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE api_keys SET activo = false, webhook_activo = false, webhook_url = ''
+		WHERE empresa_id = $1 AND id = $2`, empresaID, id); err != nil {
 		return fmt.Errorf("desactivar api key: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE webhook_entregas
+		SET estado = 'failed', ultimo_error = 'api key revocada', actualizado_en = now()
+		WHERE empresa_id = $1 AND api_key_id = $2 AND estado IN ('pending', 'processing')`,
+		empresaID, id); err != nil {
+		return fmt.Errorf("cancelar webhooks de api key: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit desactivar api key: %w", err)
 	}
 	return nil
 }

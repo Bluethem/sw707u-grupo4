@@ -55,9 +55,10 @@ type Dependencies struct {
 	SolicitudesUsuario SolicitudUsuarioStore
 	Empresas           EmpresaFinder
 
-	PlatformAdmins PlatformAdminStore
-	Plataforma     PlataformaStore
-	Webhooks       *webhooks.Service
+	PlatformAdmins      PlatformAdminStore
+	Plataforma          PlataformaStore
+	Webhooks            *webhooks.Service
+	AuditoriaPlataforma AuditoriaPlataformaStore
 
 	Notificaciones *notificaciones.Service
 
@@ -71,27 +72,28 @@ type Dependencies struct {
 }
 
 type API struct {
-	gestion            *gestionapp.Service
-	usuarios           gestionapp.UsuarioRepository
-	sessions           SessionStore
-	emisor             *factapp.Emisor
-	query              ports.ComprobanteQuery
-	comprobantes       *factapp.Comprobantes
-	documentos         *factapp.Documentos
-	consulta           *factapp.Consulta
-	resumenes          *factapp.Resumenes
-	reportes           *factapp.Reportes
-	credenciales       *factapp.CredencialesSunat
-	apiKeys            APIKeysStore
-	solicitudes        *plataformaapp.Service
-	solicitudesUsuario SolicitudUsuarioStore
-	empresas           EmpresaFinder
-	platformAdmins     PlatformAdminStore
-	plataforma         PlataformaStore
-	webhooks           *webhooks.Service
-	notificaciones     *notificaciones.Service
-	uso                platformauth.UsoStore
-	metrics            MetricsStore
+	gestion             *gestionapp.Service
+	usuarios            gestionapp.UsuarioRepository
+	sessions            SessionStore
+	emisor              *factapp.Emisor
+	query               ports.ComprobanteQuery
+	comprobantes        *factapp.Comprobantes
+	documentos          *factapp.Documentos
+	consulta            *factapp.Consulta
+	resumenes           *factapp.Resumenes
+	reportes            *factapp.Reportes
+	credenciales        *factapp.CredencialesSunat
+	apiKeys             APIKeysStore
+	solicitudes         *plataformaapp.Service
+	solicitudesUsuario  SolicitudUsuarioStore
+	empresas            EmpresaFinder
+	platformAdmins      PlatformAdminStore
+	plataforma          PlataformaStore
+	webhooks            *webhooks.Service
+	auditoriaPlataforma AuditoriaPlataformaStore
+	notificaciones      *notificaciones.Service
+	uso                 platformauth.UsoStore
+	metrics             MetricsStore
 
 	rateLimiter           RateLimiter
 	rateLimitPerMin       int
@@ -105,17 +107,18 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		emisor: deps.Emisor, query: deps.Query, comprobantes: deps.Comprobantes,
 		documentos: deps.Documentos, consulta: deps.Consulta, resumenes: deps.Resumenes,
 		reportes: deps.Reportes, credenciales: deps.Credenciales,
-		apiKeys:            deps.APIKeys,
-		solicitudes:        deps.Solicitudes,
-		solicitudesUsuario: deps.SolicitudesUsuario,
-		empresas:           deps.Empresas,
-		platformAdmins:     deps.PlatformAdmins,
-		plataforma:         deps.Plataforma,
-		webhooks:           deps.Webhooks,
-		notificaciones:     deps.Notificaciones,
-		uso:                deps.Uso,
-		metrics:            deps.Metrics,
-		rateLimiter:        deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
+		apiKeys:             deps.APIKeys,
+		solicitudes:         deps.Solicitudes,
+		solicitudesUsuario:  deps.SolicitudesUsuario,
+		empresas:            deps.Empresas,
+		platformAdmins:      deps.PlatformAdmins,
+		plataforma:          deps.Plataforma,
+		webhooks:            deps.Webhooks,
+		auditoriaPlataforma: deps.AuditoriaPlataforma,
+		notificaciones:      deps.Notificaciones,
+		uso:                 deps.Uso,
+		metrics:             deps.Metrics,
+		rateLimiter:         deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
 		publicRateLimitPerMin: deps.PublicRateLimitPerMin, loginRateLimitPerMin: deps.LoginRateLimitPerMin,
 	}
 	mux := http.NewServeMux()
@@ -236,6 +239,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/plataforma/usuarios", session(superadmins...)(api.listarUsuariosPlataforma))
 	mux.Handle("PATCH /api/v1/plataforma/usuarios/{id}", session(superadmins...)(api.actualizarUsuarioPlataforma))
 	mux.Handle("POST /api/v1/plataforma/usuarios/{id}/reset-password", session(superadmins...)(api.resetPasswordUsuarioPlataforma))
+	mux.Handle("GET /api/v1/plataforma/auditoria", session(superadmins...)(api.listarAuditoriaPlataforma))
 
 	// Solicitudes de desarrollador: las gestiona el admin del tenant.
 	mux.Handle("GET /api/v1/solicitudes-desarrollador", session(admins...)(api.listarSolicitudesDesarrollador))

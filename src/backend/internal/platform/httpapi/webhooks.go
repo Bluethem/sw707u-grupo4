@@ -67,6 +67,10 @@ func (a *API) guardarWebhook(w http.ResponseWriter, r *http.Request) {
 	current, _ := platformauth.UserFromContext(r.Context())
 	keyID := r.PathValue("id")
 	secreto, err := a.webhooks.Repo.ObtenerSecreto(r.Context(), current.EmpresaID, keyID)
+	if errors.Is(err, webhooks.ErrAPIKeyInactiva) {
+		writeError(w, http.StatusConflict, "la API key esta revocada")
+		return
+	}
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -82,6 +86,10 @@ func (a *API) guardarWebhook(w http.ResponseWriter, r *http.Request) {
 	if _, err := a.webhooks.Repo.Configurar(
 		r.Context(), current.EmpresaID, keyID, strings.TrimSpace(input.URL), events, input.Activo, nuevoSecreto,
 	); err != nil {
+		if errors.Is(err, webhooks.ErrAPIKeyInactiva) {
+			writeError(w, http.StatusConflict, "la API key esta revocada")
+			return
+		}
 		writeDomainError(w, err)
 		return
 	}
@@ -129,6 +137,10 @@ func (a *API) probarWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := a.webhooks.Probar(r.Context(), current.EmpresaID, r.PathValue("id"))
 	if errors.Is(err, webhooks.ErrNoConfigurado) {
 		writeError(w, http.StatusConflict, "configura y activa el webhook antes de probar")
+		return
+	}
+	if errors.Is(err, webhooks.ErrAPIKeyInactiva) {
+		writeError(w, http.StatusConflict, "la API key esta revocada")
 		return
 	}
 	if err != nil {

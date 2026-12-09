@@ -6,7 +6,10 @@ import (
 	"time"
 )
 
-var ErrNoConfigurado = errors.New("webhook no configurado")
+var (
+	ErrNoConfigurado  = errors.New("webhook no configurado")
+	ErrAPIKeyInactiva = errors.New("api key revocada")
+)
 
 const (
 	EventoAceptado  = "comprobante.aceptado"

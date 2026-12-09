@@ -93,6 +93,7 @@ El alta de una empresa externa se hace por solicitud y aprobación:
 - `/plataforma/solicitudes`: aprobar/rechazar empresas.
 - `/plataforma/empresas`: listar tenants, ver conteos de usuarios/comprobantes, activar/desactivar (al desactivar se cierran sus sesiones).
 - `/plataforma/usuarios`: listar usuarios de todos los tenants, activar/desactivar y resetear contraseña. No expone productos, comprobantes ni API keys.
+- `/plataforma/auditoria`: registro de acciones del superadmin (aprobaciones, activaciones, resets).
 
 ### Documentación y webhooks
 

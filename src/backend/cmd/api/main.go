@@ -120,6 +120,7 @@ func run() error {
 	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 	plataformaRepo := postgres.NewPlataformaRepository(pool)
+	auditoriaPlataformaRepo := postgres.NewAuditoriaPlataformaRepository(pool)
 	webhookSvc := webhooks.NewService(postgres.NewWebhookRepository(pool), postgres.NewComprobanteQuery(pool))
 
 	var notificacionesSvc *notificaciones.Service
@@ -176,19 +177,20 @@ func run() error {
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc, CORSOrigins: cfg.CORSOrigins,
-		Credenciales:       credencialesSvc,
-		APIKeys:            apiKeysRepo,
-		Solicitudes:        solicitudesSvc,
-		SolicitudesUsuario: solicitudesUsuarioRepo,
-		Empresas:           empresas,
-		PlatformAdmins:     platformAdminsRepo,
-		Plataforma:         plataformaRepo,
-		Webhooks:           webhookSvc,
-		Notificaciones:     notificacionesSvc,
-		Uso:                redisadapter.NewUsoStore(redisClient),
-		Metrics:            postgres.NewMetricsRepository(pool),
-		RateLimiter:        redisadapter.NewRedisLimiter(redisClient),
-		RateLimitPerMin:    cfg.RateLimitPerMin, PublicRateLimitPerMin: cfg.PublicRateLimitPerMin,
+		Credenciales:        credencialesSvc,
+		APIKeys:             apiKeysRepo,
+		Solicitudes:         solicitudesSvc,
+		SolicitudesUsuario:  solicitudesUsuarioRepo,
+		Empresas:            empresas,
+		PlatformAdmins:      platformAdminsRepo,
+		Plataforma:          plataformaRepo,
+		AuditoriaPlataforma: auditoriaPlataformaRepo,
+		Webhooks:            webhookSvc,
+		Notificaciones:      notificacionesSvc,
+		Uso:                 redisadapter.NewUsoStore(redisClient),
+		Metrics:             postgres.NewMetricsRepository(pool),
+		RateLimiter:         redisadapter.NewRedisLimiter(redisClient),
+		RateLimitPerMin:     cfg.RateLimitPerMin, PublicRateLimitPerMin: cfg.PublicRateLimitPerMin,
 		LoginRateLimitPerMin: cfg.LoginRateLimitPerMin,
 	})
 

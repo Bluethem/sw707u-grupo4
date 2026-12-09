@@ -27,3 +27,14 @@ export type ResetPasswordResponse = {
   sesiones_cerradas: number;
   invitacion_enviada: boolean;
 };
+
+export type AuditoriaPlataforma = {
+  id: string;
+  actor_id: string;
+  actor_email: string;
+  accion: string;
+  entidad: string;
+  entidad_id?: string;
+  detalle?: Record<string, unknown>;
+  creado_en: string;
+};

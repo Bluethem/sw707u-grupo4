@@ -70,6 +70,27 @@ func TestAPI_WebhookConfigurarYProbar(t *testing.T) {
 	res = h.request(t, http.MethodGet, fmt.Sprintf("/api/v1/api-keys/%s/webhook/deliveries", key.ID), devToken, nil)
 	requireStatus(t, res, http.StatusOK)
 
+	// Revocar la key desactiva sus webhooks y cancela entregas pendientes.
+	res = h.request(t, http.MethodDelete, fmt.Sprintf("/api/v1/api-keys/%s", key.ID), devToken, nil)
+	requireStatus(t, res, http.StatusNoContent)
+
+	res = h.request(t, http.MethodPut, fmt.Sprintf("/api/v1/api-keys/%s/webhook", key.ID), devToken, map[string]any{
+		"url": "https://example.com/flowfacture", "events": []string{"comprobante.aceptado"}, "activo": true,
+	})
+	requireStatus(t, res, http.StatusConflict)
+
+	res = h.request(t, http.MethodPost, fmt.Sprintf("/api/v1/api-keys/%s/webhook/probar", key.ID), devToken, nil)
+	requireStatus(t, res, http.StatusConflict)
+
+	var pendientes, fallidos int
+	_ = h.pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM webhook_entregas WHERE api_key_id = $1 AND estado = 'pending'`, key.ID).Scan(&pendientes)
+	_ = h.pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM webhook_entregas WHERE api_key_id = $1 AND estado = 'failed'`, key.ID).Scan(&fallidos)
+	if pendientes != 0 || fallidos == 0 {
+		t.Fatalf("entregas pendientes=%d fallidas=%d", pendientes, fallidos)
+	}
+
 	res = h.request(t, http.MethodGet, fmt.Sprintf("/api/v1/api-keys/%s/webhook", key.ID), seed.Token, nil)
 	requireStatus(t, res, http.StatusForbidden)
 }

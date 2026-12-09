@@ -22,18 +22,28 @@ function seccionesPara(rol: RolUsuario | null): Seccion[] {
       { href: "/comprobantes", label: "Comprobantes" },
     ],
   };
-  const administracion: Seccion = {
-    titulo: "Administración",
+  const gestion: Seccion = {
+    titulo: "Gestión",
     items: [
       { href: "/admin/productos", label: "Productos" },
       { href: "/admin/clientes", label: "Clientes" },
       { href: "/admin/series", label: "Series" },
       { href: "/admin/usuarios", label: "Usuarios" },
       { href: "/admin/solicitudes", label: "Solicitudes de equipo" },
+    ],
+  };
+  const analisis: Seccion = {
+    titulo: "Análisis",
+    items: [
       { href: "/admin/resumenes", label: "Resúmenes" },
       { href: "/admin/reportes", label: "Reportes" },
-      { href: "/admin/empresa", label: "Empresa" },
       { href: "/admin/auditoria", label: "Auditoría" },
+    ],
+  };
+  const configuracion: Seccion = {
+    titulo: "Configuración",
+    items: [
+      { href: "/admin/empresa", label: "Empresa" },
       { href: "/admin/configuracion", label: "Configuración" },
       { href: "/developers/docs", label: "Documentación" },
     ],
@@ -54,7 +64,7 @@ function seccionesPara(rol: RolUsuario | null): Seccion[] {
     case "desarrollador":
       return [desarrollo];
     case "administrador":
-      return [operacion, administracion];
+      return [operacion, gestion, analisis, configuracion];
     case "superadmin":
       return [
         {
@@ -63,6 +73,7 @@ function seccionesPara(rol: RolUsuario | null): Seccion[] {
             { href: "/plataforma/solicitudes", label: "Solicitudes" },
             { href: "/plataforma/empresas", label: "Empresas" },
             { href: "/plataforma/usuarios", label: "Usuarios" },
+            { href: "/plataforma/auditoria", label: "Auditoría" },
           ],
         },
       ];
