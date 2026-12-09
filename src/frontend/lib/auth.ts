@@ -18,5 +18,13 @@ export function isAuthenticated(): boolean {
 }
 
 export function homePathForRol(rol?: string): string {
-  return rol === "administrador" ? "/admin" : "/caja";
+  switch (rol) {
+    case "desarrollador":
+      return "/developers/api-keys";
+    case "administrador":
+    case "superadmin":
+      return "/admin";
+    default:
+      return "/caja";
+  }
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { clearToken } from "@/lib/auth";
+import { clearToken, homePathForRol } from "@/lib/auth";
 import { Button } from "@/components/ui";
 
 type MeResponse = {
@@ -58,6 +58,10 @@ export function AppNav() {
     };
   }
 
+  const rol = profile?.rol;
+  const esAdmin = rol === "administrador" || rol === "superadmin";
+  const esDesarrollador = rol === "desarrollador" || rol === "superadmin";
+
   return (
     <header
       style={{
@@ -70,7 +74,7 @@ export function AppNav() {
       }}
     >
       <Link
-        href={profile?.rol === "administrador" ? "/admin" : "/caja"}
+        href={homePathForRol(profile?.rol)}
         style={{
           fontFamily: "var(--font-family-display)",
           fontSize: "var(--text-subheading)",
@@ -82,13 +86,22 @@ export function AppNav() {
         Flow<span className="highlight-span">Facture</span>
       </Link>
       <nav style={{ display: "flex", gap: "var(--spacing-8)", flexWrap: "wrap" }}>
-        <Link href="/caja" style={linkStyle("/caja")}>
-          Caja
-        </Link>
-        <Link href="/comprobantes" style={linkStyle("/comprobantes")}>
-          Comprobantes
-        </Link>
-        {profile?.rol === "administrador" ? (
+        {rol !== "desarrollador" ? (
+          <>
+            <Link href="/caja" style={linkStyle("/caja")}>
+              Caja
+            </Link>
+            <Link href="/comprobantes" style={linkStyle("/comprobantes")}>
+              Comprobantes
+            </Link>
+          </>
+        ) : null}
+        {esDesarrollador ? (
+          <Link href="/developers/api-keys" style={linkStyle("/developers")}>
+            Desarrollo
+          </Link>
+        ) : null}
+        {esAdmin ? (
           <>
             <Link href="/admin/productos" style={linkStyle("/admin/productos")}>
               Productos

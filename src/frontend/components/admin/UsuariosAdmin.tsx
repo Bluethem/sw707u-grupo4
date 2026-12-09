@@ -9,7 +9,7 @@ import { ModalShell } from "./ModalShell";
 import { UsuarioFormModal, mensajeError, type UsuarioModalMode } from "./UsuarioFormModal";
 import { selectFieldStyle, tdStyle, thStyle } from "./table-styles";
 
-type MeResponse = { usuario: { id: string } };
+type MeResponse = { usuario: { id: string; rol: RolUsuario } };
 
 const chip = (fondo: string, texto: string): React.CSSProperties => ({
   display: "inline-block",
@@ -25,6 +25,8 @@ const chip = (fondo: string, texto: string): React.CSSProperties => ({
 const CHIP_ROL: Record<RolUsuario, React.CSSProperties> = {
   administrador: chip("var(--color-sky-wash)", "var(--color-cyan-edge)"),
   cajero: chip("var(--color-stone-border)", "var(--color-soot)"),
+  desarrollador: chip("var(--color-warning-bg)", "var(--color-warning-text)"),
+  superadmin: chip("var(--color-ink-black)", "var(--color-pure-white)"),
 };
 
 function fecha(iso: string): string {
@@ -36,6 +38,7 @@ export function UsuariosAdmin() {
   const router = useRouter();
   const [items, setItems] = useState<UsuarioItem[]>([]);
   const [yoId, setYoId] = useState<string | null>(null);
+  const [miRol, setMiRol] = useState<RolUsuario | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>();
   const [aviso, setAviso] = useState<{ texto: string; password?: string } | null>(null);
@@ -57,6 +60,7 @@ export function UsuariosAdmin() {
       ]);
       setItems(Array.isArray(lista) ? lista : []);
       setYoId(me.usuario.id);
+      setMiRol(me.usuario.rol);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         router.replace("/login");
@@ -76,20 +80,27 @@ export function UsuariosAdmin() {
     const term = q.trim().toLowerCase();
     return items.filter(
       (u) =>
+        (miRol === "superadmin" || u.rol !== "superadmin") &&
         (!filtroRol || u.rol === filtroRol) &&
         (verInactivos || u.activo) &&
         (!term || u.nombre.toLowerCase().includes(term) || u.email.includes(term)),
     );
-  }, [items, q, filtroRol, verInactivos]);
+  }, [items, q, filtroRol, verInactivos, miRol]);
 
   const resumen = useMemo(() => {
     const activos = items.filter((u) => u.activo);
     return {
       admins: activos.filter((u) => u.rol === "administrador").length,
       cajeros: activos.filter((u) => u.rol === "cajero").length,
+      desarrolladores: activos.filter((u) => u.rol === "desarrollador").length,
       inactivos: items.length - activos.length,
     };
   }, [items]);
+
+  const rolesPermitidos: RolUsuario[] =
+    miRol === "superadmin"
+      ? ["administrador", "cajero", "desarrollador", "superadmin"]
+      : ["administrador", "cajero", "desarrollador"];
 
   async function cambiarEstado(u: UsuarioItem) {
     setConfirmar(null);
@@ -132,6 +143,7 @@ export function UsuariosAdmin() {
           <p style={{ margin: "4px 0 0", fontSize: "var(--text-body)", color: "var(--color-warm-gray)" }}>
             {resumen.admins} administrador{resumen.admins === 1 ? "" : "es"} · {resumen.cajeros} cajero
             {resumen.cajeros === 1 ? "" : "s"}
+            {resumen.desarrolladores ? ` · ${resumen.desarrolladores} desarrollador${resumen.desarrolladores === 1 ? "" : "es"}` : ""}
             {resumen.inactivos ? ` · ${resumen.inactivos} inactivo${resumen.inactivos === 1 ? "" : "s"}` : ""}
           </p>
         </div>
@@ -213,6 +225,7 @@ export function UsuariosAdmin() {
               <option value="">Todos</option>
               <option value="administrador">Administrador</option>
               <option value="cajero">Cajero</option>
+              <option value="desarrollador">Desarrollador</option>
             </select>
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: "var(--spacing-8)", paddingBottom: 6 }}>
@@ -315,6 +328,7 @@ export function UsuariosAdmin() {
         mode={modal?.mode ?? "create"}
         usuario={modal?.usuario ?? null}
         esUnoMismo={modal?.usuario?.id === yoId}
+        rolesPermitidos={rolesPermitidos}
         onClose={() => setModal(null)}
         onSaved={({ usuario, passwordTemporal }) => {
           const quien = usuario.nombre || usuario.email;
