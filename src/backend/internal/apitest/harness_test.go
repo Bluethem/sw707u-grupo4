@@ -23,6 +23,7 @@ import (
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
 	"github.com/google/uuid"
@@ -89,7 +90,7 @@ func newHarness(t *testing.T) *harness {
 			auditoria, outbox_envios, resumen_comprobantes, resumenes_diarios,
 			comprobante_lineas, comprobantes, stock_movimientos,
 			productos_stock, productos, series_correlativos, clientes, usuarios,
-			config_catalogo, empresas
+			config_catalogo, empresas, solicitudes_acceso
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("limpiar Postgres: %v", err)
 	}
@@ -154,11 +155,13 @@ func newHarness(t *testing.T) *harness {
 	reporteRepo := postgres.NewReporteRepository(pool)
 	reporteSvc := &factapp.Reportes{Store: reporteRepo}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
+	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
 	server := httptest.NewServer(httpapi.NewAPIHandler(httpapi.Dependencies{
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc,
 		APIKeys:     apiKeysRepo,
+		Solicitudes: solicitudesSvc,
 		Uso:         redisadapter.NewUsoStore(redisClient),
 		Metrics:     postgres.NewMetricsRepository(pool),
 		RateLimiter: redisadapter.NewRedisLimiter(redisClient),

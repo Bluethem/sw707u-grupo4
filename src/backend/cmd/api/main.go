@@ -20,6 +20,7 @@ import (
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
+	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/config"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/secrets"
@@ -113,6 +114,7 @@ func run() error {
 	firmaResolver := &firma.TenantResolver{Repo: credsRepo, Fallback: firmaFallback}
 	credencialesSvc := &factapp.CredencialesSunat{Repo: credsRepo, AllowProduction: cfg.SunatAllowProduction}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
+	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
 
 	uow := postgres.NewUnitOfWork(pool)
 	comprobantes := postgres.NewComprobante()
@@ -161,6 +163,7 @@ func run() error {
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc, CORSOrigins: cfg.CORSOrigins,
 		Credenciales:    credencialesSvc,
 		APIKeys:         apiKeysRepo,
+		Solicitudes:     solicitudesSvc,
 		Uso:             redisadapter.NewUsoStore(redisClient),
 		Metrics:         postgres.NewMetricsRepository(pool),
 		RateLimiter:     redisadapter.NewRedisLimiter(redisClient),

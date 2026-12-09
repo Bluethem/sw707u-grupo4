@@ -13,6 +13,7 @@ import (
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -39,6 +40,8 @@ type Dependencies struct {
 	APIKeys      APIKeysStore
 	CORSOrigins  []string
 
+	Solicitudes *plataformaapp.Service
+
 	Uso     platformauth.UsoStore
 	Metrics MetricsStore
 
@@ -61,6 +64,7 @@ type API struct {
 	reportes     *factapp.Reportes
 	credenciales *factapp.CredencialesSunat
 	apiKeys      APIKeysStore
+	solicitudes  *plataformaapp.Service
 	uso          platformauth.UsoStore
 	metrics      MetricsStore
 
@@ -77,6 +81,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		documentos: deps.Documentos, consulta: deps.Consulta, resumenes: deps.Resumenes,
 		reportes: deps.Reportes, credenciales: deps.Credenciales,
 		apiKeys:     deps.APIKeys,
+		solicitudes: deps.Solicitudes,
 		uso:         deps.Uso,
 		metrics:     deps.Metrics,
 		rateLimiter: deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
@@ -88,6 +93,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("POST /api/v1/publico/consulta", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.consultaPublica)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/pdf", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarPDFPublico)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/xml", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarXMLPublico)))
+	mux.Handle("POST /api/v1/solicitudes-acceso",
+		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudAcceso)))
 
 	todos := []string{
 		platformauth.RolAdministrador, platformauth.RolCajero,
@@ -98,6 +105,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	}
 	admins := []string{platformauth.RolAdministrador, platformauth.RolSuperadmin}
 	developers := []string{platformauth.RolDesarrollador, platformauth.RolSuperadmin}
+	superadmins := []string{platformauth.RolSuperadmin}
 
 	session := func(roles ...string) func(http.HandlerFunc) http.Handler {
 		return func(handler http.HandlerFunc) http.Handler {
@@ -168,6 +176,11 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("POST /api/v1/api-keys", session(developers...)(api.crearAPIKey))
 	mux.Handle("DELETE /api/v1/api-keys/{id}", session(developers...)(api.desactivarAPIKey))
 	mux.Handle("GET /api/v1/developers/usage", session(developers...)(api.obtenerConsumo))
+
+	// Plataforma: solo superadmin.
+	mux.Handle("GET /api/v1/plataforma/solicitudes", session(superadmins...)(api.listarSolicitudesAcceso))
+	mux.Handle("POST /api/v1/plataforma/solicitudes/{id}/aprobar", session(superadmins...)(api.aprobarSolicitudAcceso))
+	mux.Handle("POST /api/v1/plataforma/solicitudes/{id}/rechazar", session(superadmins...)(api.rechazarSolicitudAcceso))
 
 	mux.Handle("POST /api/v1/usuarios", session(admins...)(api.crearUsuario))
 	mux.Handle("GET /api/v1/usuarios", session(admins...)(api.listarUsuarios))
