@@ -24,7 +24,9 @@ func TestAPIKeysRepository(t *testing.T) {
 	hash := platformauth.HashAPIKey("ff_secreta")
 	info := platformauth.APIKeyInfo{
 		ID: uuid.NewString(), EmpresaID: empresaID, Nombre: "tercero",
-		KeyPrefix: "ff_secre", RateLimitPerMin: 30, Activo: true,
+		KeyPrefix: "ff_secre", RateLimitPerMin: 30, DailyRequestLimit: 500,
+		Scopes: []string{platformauth.ScopeComprobantesWrite, platformauth.ScopeCatalogoRead},
+		Activo: true,
 	}
 
 	created, err := repo.Crear(ctx, info, hash)
@@ -44,6 +46,9 @@ func TestAPIKeysRepository(t *testing.T) {
 	}
 	if got.ID != info.ID || got.EmpresaID != empresaID || !got.Activo || got.RateLimitPerMin != 30 {
 		t.Fatalf("got=%+v", got)
+	}
+	if got.DailyRequestLimit != 500 || len(got.Scopes) != 2 {
+		t.Fatalf("scopes/limite no persistidos: %+v", got)
 	}
 	if got.UltimoUsoEn != nil {
 		t.Fatalf("UltimoUsoEn=%v want nil", got.UltimoUsoEn)

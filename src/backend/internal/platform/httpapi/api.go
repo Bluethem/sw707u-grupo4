@@ -39,6 +39,9 @@ type Dependencies struct {
 	APIKeys      APIKeysStore
 	CORSOrigins  []string
 
+	Uso     platformauth.UsoStore
+	Metrics MetricsStore
+
 	RateLimiter           RateLimiter
 	RateLimitPerMin       int
 	PublicRateLimitPerMin int
@@ -58,6 +61,8 @@ type API struct {
 	reportes     *factapp.Reportes
 	credenciales *factapp.CredencialesSunat
 	apiKeys      APIKeysStore
+	uso          platformauth.UsoStore
+	metrics      MetricsStore
 
 	rateLimiter           RateLimiter
 	rateLimitPerMin       int
@@ -72,6 +77,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		documentos: deps.Documentos, consulta: deps.Consulta, resumenes: deps.Resumenes,
 		reportes: deps.Reportes, credenciales: deps.Credenciales,
 		apiKeys:     deps.APIKeys,
+		uso:         deps.Uso,
+		metrics:     deps.Metrics,
 		rateLimiter: deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
 		publicRateLimitPerMin: deps.PublicRateLimitPerMin, loginRateLimitPerMin: deps.LoginRateLimitPerMin,
 	}
@@ -82,66 +89,103 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/pdf", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarPDFPublico)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/xml", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarXMLPublico)))
 
-	authOnly := platformauth.Authenticate(api.lookupSession)
-	authenticated := func(handler http.Handler) http.Handler {
-		return api.authenticate(authOnly, api.limitByEmpresa("api", api.rateLimitPerMin, handler))
+	todos := []string{
+		platformauth.RolAdministrador, platformauth.RolCajero,
+		platformauth.RolDesarrollador, platformauth.RolSuperadmin,
 	}
-	admin := func(handler http.HandlerFunc) http.Handler {
-		return authenticated(platformauth.RequireRole(platformauth.RolAdministrador)(handler))
+	tenant := []string{
+		platformauth.RolAdministrador, platformauth.RolCajero, platformauth.RolSuperadmin,
 	}
-	sessionAdmin := func(handler http.HandlerFunc) http.Handler {
-		return authOnly(api.limitByEmpresa("api", api.rateLimitPerMin, platformauth.RequireRole(platformauth.RolAdministrador)(handler)))
+	admins := []string{platformauth.RolAdministrador, platformauth.RolSuperadmin}
+	developers := []string{platformauth.RolDesarrollador, platformauth.RolSuperadmin}
+
+	session := func(roles ...string) func(http.HandlerFunc) http.Handler {
+		return func(handler http.HandlerFunc) http.Handler {
+			return api.sessionAuth(roles, handler)
+		}
 	}
-	mux.Handle("POST /api/v1/auth/logout", authenticated(http.HandlerFunc(api.logout)))
-	mux.Handle("GET /api/v1/auth/me", authenticated(http.HandlerFunc(api.me)))
-	mux.Handle("PATCH /api/v1/auth/me", authenticated(http.HandlerFunc(api.actualizarPerfil)))
-	mux.Handle("POST /api/v1/auth/password", authenticated(http.HandlerFunc(api.cambiarPassword)))
-	mux.Handle("POST /api/v1/comprobantes", authenticated(http.HandlerFunc(api.emitirComprobante)))
-	mux.Handle("GET /api/v1/comprobantes/{id}", authenticated(http.HandlerFunc(api.obtenerComprobante)))
-	mux.Handle("GET /api/v1/comprobantes/{id}/pdf", authenticated(http.HandlerFunc(api.descargarPDFComprobante)))
-	mux.Handle("GET /api/v1/comprobantes/{id}/xml", authenticated(http.HandlerFunc(api.descargarXMLComprobante)))
-	mux.Handle("GET /api/v1/comprobantes/{id}/cdr", authenticated(http.HandlerFunc(api.descargarCDRComprobante)))
-	mux.Handle("GET /api/v1/comprobantes", authenticated(http.HandlerFunc(api.listarComprobantes)))
-	mux.Handle("POST /api/v1/comprobantes/{id}/reenviar", admin(api.reenviarComprobante))
-	mux.Handle("POST /api/v1/comprobantes/{id}/baja", admin(api.solicitarBajaComprobante))
-	mux.Handle("POST /api/v1/resumenes", admin(api.generarResumen))
-	mux.Handle("GET /api/v1/resumenes", admin(api.listarResumenes))
-	mux.Handle("GET /api/v1/resumenes/{id}", admin(api.obtenerResumen))
-	mux.Handle("GET /api/v1/reportes/ventas", admin(api.reporteVentasJSON))
-	mux.Handle("GET /api/v1/reportes/ventas.csv", admin(api.reporteVentasCSV))
-	mux.Handle("GET /api/v1/configuracion/catalogo", admin(api.getConfigCatalogo))
-	mux.Handle("PATCH /api/v1/configuracion/catalogo", admin(api.patchConfigCatalogo))
-	mux.Handle("POST /api/v1/clientes", authenticated(http.HandlerFunc(api.crearCliente)))
-	mux.Handle("GET /api/v1/clientes", authenticated(http.HandlerFunc(api.listarClientes)))
-	mux.Handle("GET /api/v1/clientes/{id}", authenticated(http.HandlerFunc(api.obtenerCliente)))
-	mux.Handle("PATCH /api/v1/clientes/{id}", authenticated(http.HandlerFunc(api.actualizarCliente)))
-	mux.Handle("GET /api/v1/auditoria", admin(api.listarAuditoria))
-	mux.Handle("GET /api/v1/empresas/me", admin(api.obtenerEmpresa))
-	mux.Handle("PATCH /api/v1/empresas/me", admin(api.actualizarEmpresa))
-	mux.Handle("GET /api/v1/empresas/me/sunat", sessionAdmin(api.obtenerCredencialesSunat))
-	mux.Handle("PUT /api/v1/empresas/me/sunat", sessionAdmin(api.guardarCredencialesSunat))
-	mux.Handle("DELETE /api/v1/empresas/me/sunat", sessionAdmin(api.eliminarCredencialesSunat))
-	mux.Handle("GET /api/v1/api-keys", sessionAdmin(api.listarAPIKeys))
-	mux.Handle("POST /api/v1/api-keys", sessionAdmin(api.crearAPIKey))
-	mux.Handle("DELETE /api/v1/api-keys/{id}", sessionAdmin(api.desactivarAPIKey))
-	mux.Handle("POST /api/v1/usuarios", admin(api.crearUsuario))
-	mux.Handle("GET /api/v1/usuarios", admin(api.listarUsuarios))
-	mux.Handle("PATCH /api/v1/usuarios", admin(api.actualizarUsuario))
-	mux.Handle("POST /api/v1/series", admin(api.crearSerie))
-	// Lectura para cualquier usuario autenticado: el cajero elige la serie al emitir.
-	mux.Handle("GET /api/v1/series", authenticated(http.HandlerFunc(api.listarSeries)))
-	mux.Handle("PATCH /api/v1/series", admin(api.actualizarSerie))
-	mux.Handle("POST /api/v1/productos/carga-masiva/preview", admin(api.previewCargaMasiva))
-	mux.Handle("POST /api/v1/productos/carga-masiva/confirmar", admin(api.confirmarCargaMasiva))
-	mux.Handle("POST /api/v1/productos/carga-masiva", admin(api.cargaMasivaProductos))
-	mux.Handle("POST /api/v1/productos", admin(api.crearProducto))
-	mux.Handle("PATCH /api/v1/productos/{id}", admin(api.actualizarProducto))
-	mux.Handle("POST /api/v1/productos/{id}/ajustes-stock", admin(api.ajustarStockProducto))
-	mux.Handle("GET /api/v1/productos/{id}/movimientos", admin(api.listarMovimientosProducto))
-	mux.Handle("GET /api/v1/productos/{id}/dependencias", admin(api.dependenciasProducto))
-	mux.Handle("DELETE /api/v1/productos/{id}", admin(api.eliminarProducto))
-	mux.Handle("GET /api/v1/productos", authenticated(http.HandlerFunc(api.listarProductos)))
-	mux.Handle("GET /api/v1/productos/{id}", authenticated(http.HandlerFunc(api.obtenerProducto)))
+	apiOrSession := func(scope string, roles ...string) func(http.HandlerFunc) http.Handler {
+		return func(handler http.HandlerFunc) http.Handler {
+			return api.authz(scope, roles, handler)
+		}
+	}
+
+	mux.Handle("POST /api/v1/auth/logout", session(todos...)(api.logout))
+	mux.Handle("GET /api/v1/auth/me", session(todos...)(api.me))
+	mux.Handle("PATCH /api/v1/auth/me", session(todos...)(api.actualizarPerfil))
+	mux.Handle("POST /api/v1/auth/password", session(todos...)(api.cambiarPassword))
+
+	mux.Handle("POST /api/v1/comprobantes",
+		apiOrSession(platformauth.ScopeComprobantesWrite, tenant...)(api.emitirComprobante))
+	mux.Handle("GET /api/v1/comprobantes/{id}",
+		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.obtenerComprobante))
+	mux.Handle("GET /api/v1/comprobantes/{id}/pdf",
+		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.descargarPDFComprobante))
+	mux.Handle("GET /api/v1/comprobantes/{id}/xml",
+		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.descargarXMLComprobante))
+	mux.Handle("GET /api/v1/comprobantes/{id}/cdr",
+		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.descargarCDRComprobante))
+	mux.Handle("GET /api/v1/comprobantes",
+		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.listarComprobantes))
+	mux.Handle("POST /api/v1/comprobantes/{id}/reenviar", session(admins...)(api.reenviarComprobante))
+	mux.Handle("POST /api/v1/comprobantes/{id}/baja", session(admins...)(api.solicitarBajaComprobante))
+
+	mux.Handle("POST /api/v1/resumenes", session(admins...)(api.generarResumen))
+	mux.Handle("GET /api/v1/resumenes", session(admins...)(api.listarResumenes))
+	mux.Handle("GET /api/v1/resumenes/{id}", session(admins...)(api.obtenerResumen))
+	mux.Handle("GET /api/v1/reportes/ventas", session(admins...)(api.reporteVentasJSON))
+	mux.Handle("GET /api/v1/reportes/ventas.csv", session(admins...)(api.reporteVentasCSV))
+	mux.Handle("GET /api/v1/configuracion/catalogo", session(admins...)(api.getConfigCatalogo))
+	mux.Handle("PATCH /api/v1/configuracion/catalogo", session(admins...)(api.patchConfigCatalogo))
+
+	mux.Handle("POST /api/v1/clientes",
+		apiOrSession(platformauth.ScopeClientesWrite, tenant...)(api.crearCliente))
+	mux.Handle("GET /api/v1/clientes",
+		apiOrSession(platformauth.ScopeClientesRead, tenant...)(api.listarClientes))
+	mux.Handle("GET /api/v1/clientes/{id}",
+		apiOrSession(platformauth.ScopeClientesRead, tenant...)(api.obtenerCliente))
+	mux.Handle("PATCH /api/v1/clientes/{id}",
+		apiOrSession(platformauth.ScopeClientesWrite, tenant...)(api.actualizarCliente))
+
+	mux.Handle("GET /api/v1/auditoria", session(admins...)(api.listarAuditoria))
+	mux.Handle("GET /api/v1/empresas/me", session(admins...)(api.obtenerEmpresa))
+	mux.Handle("PATCH /api/v1/empresas/me", session(admins...)(api.actualizarEmpresa))
+	mux.Handle("GET /api/v1/empresas/me/sunat", session(admins...)(api.obtenerCredencialesSunat))
+	mux.Handle("PUT /api/v1/empresas/me/sunat", session(admins...)(api.guardarCredencialesSunat))
+	mux.Handle("DELETE /api/v1/empresas/me/sunat", session(admins...)(api.eliminarCredencialesSunat))
+
+	// Portal de desarrolladores: la administración de keys no es del admin.
+	mux.Handle("GET /api/v1/api-keys", session(developers...)(api.listarAPIKeys))
+	mux.Handle("POST /api/v1/api-keys", session(developers...)(api.crearAPIKey))
+	mux.Handle("DELETE /api/v1/api-keys/{id}", session(developers...)(api.desactivarAPIKey))
+	mux.Handle("GET /api/v1/developers/usage", session(developers...)(api.obtenerConsumo))
+
+	mux.Handle("POST /api/v1/usuarios", session(admins...)(api.crearUsuario))
+	mux.Handle("GET /api/v1/usuarios", session(admins...)(api.listarUsuarios))
+	mux.Handle("PATCH /api/v1/usuarios", session(admins...)(api.actualizarUsuario))
+
+	mux.Handle("POST /api/v1/series", session(admins...)(api.crearSerie))
+	// Lectura para cualquier usuario de la empresa: el cajero elige la serie al
+	// emitir y una API key necesita conocer las series disponibles.
+	mux.Handle("GET /api/v1/series", apiOrSession("", tenant...)(api.listarSeries))
+	mux.Handle("PATCH /api/v1/series", session(admins...)(api.actualizarSerie))
+
+	mux.Handle("POST /api/v1/productos/carga-masiva/preview", session(admins...)(api.previewCargaMasiva))
+	mux.Handle("POST /api/v1/productos/carga-masiva/confirmar", session(admins...)(api.confirmarCargaMasiva))
+	mux.Handle("POST /api/v1/productos/carga-masiva", session(admins...)(api.cargaMasivaProductos))
+	mux.Handle("POST /api/v1/productos",
+		apiOrSession(platformauth.ScopeCatalogoWrite, admins...)(api.crearProducto))
+	mux.Handle("PATCH /api/v1/productos/{id}",
+		apiOrSession(platformauth.ScopeCatalogoWrite, admins...)(api.actualizarProducto))
+	mux.Handle("POST /api/v1/productos/{id}/ajustes-stock", session(admins...)(api.ajustarStockProducto))
+	mux.Handle("GET /api/v1/productos/{id}/movimientos", session(admins...)(api.listarMovimientosProducto))
+	mux.Handle("GET /api/v1/productos/{id}/dependencias", session(admins...)(api.dependenciasProducto))
+	mux.Handle("DELETE /api/v1/productos/{id}", session(admins...)(api.eliminarProducto))
+	mux.Handle("GET /api/v1/productos",
+		apiOrSession(platformauth.ScopeCatalogoRead, tenant...)(api.listarProductos))
+	mux.Handle("GET /api/v1/productos/{id}",
+		apiOrSession(platformauth.ScopeCatalogoRead, tenant...)(api.obtenerProducto))
+
 	return withCORS(deps.CORSOrigins, mux)
 }
 

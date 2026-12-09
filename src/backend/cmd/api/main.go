@@ -161,6 +161,8 @@ func run() error {
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc, CORSOrigins: cfg.CORSOrigins,
 		Credenciales:    credencialesSvc,
 		APIKeys:         apiKeysRepo,
+		Uso:             redisadapter.NewUsoStore(redisClient),
+		Metrics:         postgres.NewMetricsRepository(pool),
 		RateLimiter:     redisadapter.NewRedisLimiter(redisClient),
 		RateLimitPerMin: cfg.RateLimitPerMin, PublicRateLimitPerMin: cfg.PublicRateLimitPerMin,
 		LoginRateLimitPerMin: cfg.LoginRateLimitPerMin,

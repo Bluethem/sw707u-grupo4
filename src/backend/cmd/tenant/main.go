@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres/migrate"
@@ -109,12 +110,14 @@ func run() error {
 		return err
 	}
 	info, err := apiKeys.Crear(ctx, platformauth.APIKeyInfo{
-		ID:              uuid.NewString(),
-		EmpresaID:       empresaID,
-		Nombre:          getenv("TENANT_API_KEY_NAME", "tenant-cli"),
-		KeyPrefix:       key[:8],
-		RateLimitPerMin: intEnv("API_KEY_RATE_LIMIT_PER_MIN", 60),
-		Activo:          true,
+		ID:                uuid.NewString(),
+		EmpresaID:         empresaID,
+		Nombre:            getenv("TENANT_API_KEY_NAME", "tenant-cli"),
+		KeyPrefix:         key[:8],
+		Scopes:            scopesEnv("TENANT_API_KEY_SCOPES", platformauth.ScopesNegocio()),
+		RateLimitPerMin:   intEnv("API_KEY_RATE_LIMIT_PER_MIN", 60),
+		DailyRequestLimit: intEnv("TENANT_API_KEY_DAILY_LIMIT", 1000),
+		Activo:            true,
 	}, hash)
 	if err != nil {
 		return fmt.Errorf("crear api key: %w", err)
@@ -200,6 +203,21 @@ func intEnv(key string, fallback int) int {
 		return fallback
 	}
 	return parsed
+}
+
+// scopesEnv lee una lista separada por comas. Si el valor es inválido se usa
+// el fallback: una key con permisos incompletos es preferible a un arranque
+// roto del CLI de provisión.
+func scopesEnv(key string, fallback []string) []string {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback
+	}
+	scopes, err := platformauth.ValidarScopes(strings.Split(value, ","))
+	if err != nil {
+		return fallback
+	}
+	return scopes
 }
 
 func boolPtr(v bool) *bool { return &v }

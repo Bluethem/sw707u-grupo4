@@ -22,6 +22,10 @@ func (a *API) crearUsuario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current, _ := platformauth.UserFromContext(r.Context())
+	if !puedeAsignarRol(current.Rol, input.Rol) {
+		writeError(w, http.StatusForbidden, "no puedes crear usuarios con ese rol")
+		return
+	}
 	usuario, err := a.gestion.CrearUsuario(r.Context(), current.EmpresaID, gestionapp.CrearUsuarioInput{
 		ActorID: current.ID,
 		Email:   input.Email, Password: input.Password, Nombre: input.Nombre, Rol: input.Rol,
@@ -64,6 +68,19 @@ func (a *API) actualizarUsuario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current, _ := platformauth.UserFromContext(r.Context())
+	actual, err := a.usuarios.Obtener(r.Context(), current.EmpresaID, input.ID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	if !puedeGestionarUsuario(current.Rol, actual.Rol) {
+		writeError(w, http.StatusForbidden, "no puedes gestionar a ese usuario")
+		return
+	}
+	if input.Rol != nil && !puedeAsignarRol(current.Rol, *input.Rol) {
+		writeError(w, http.StatusForbidden, "no puedes asignar ese rol")
+		return
+	}
 	usuario, err := a.gestion.ActualizarUsuario(r.Context(), current.EmpresaID, input.ID, gestionapp.ActualizarUsuarioInput{
 		ActorID: current.ID,
 		Email:   input.Email, Password: input.Password, Nombre: input.Nombre, Rol: input.Rol, Activo: input.Activo,
@@ -88,4 +105,30 @@ func usuarioResponse(usuario gestiondomain.Usuario) map[string]any {
 		"id": usuario.ID, "empresa_id": usuario.EmpresaID, "email": usuario.Email,
 		"nombre": usuario.Nombre, "rol": usuario.Rol, "activo": usuario.Activo, "creado_en": usuario.CreadoEn,
 	}
+}
+
+// puedeAsignarRol limita qué roles puede crear o asignar cada actor. El
+// administrador de una empresa no puede crear ni asignar superadmins; ese rol
+// queda reservado a otra persona con ese mismo rol.
+func puedeAsignarRol(actorRol string, rol gestiondomain.Rol) bool {
+	switch actorRol {
+	case platformauth.RolSuperadmin:
+		return true
+	case platformauth.RolAdministrador:
+		return rol != gestiondomain.RolSuperadmin
+	default:
+		return false
+	}
+}
+
+// puedeGestionarUsuario evita que un administrador desactive o modifique a un
+// superadmin. El superadmin sí puede gestionar a cualquiera.
+func puedeGestionarUsuario(actorRol string, objetivoRol gestiondomain.Rol) bool {
+	if actorRol == platformauth.RolSuperadmin {
+		return true
+	}
+	if actorRol == platformauth.RolAdministrador {
+		return string(objetivoRol) != platformauth.RolSuperadmin
+	}
+	return false
 }
