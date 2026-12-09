@@ -164,4 +164,26 @@ func TestAPI_Plataforma_SolicitudAprobadaCreaTenant(t *testing.T) {
 	res = h.request(t, http.MethodPost,
 		fmt.Sprintf("/api/v1/plataforma/solicitudes/%s/aprobar", solicitud.ID), superToken, nil)
 	requireStatus(t, res, http.StatusConflict)
+
+	// Perfil y contraseña de la cuenta de plataforma.
+	res = h.request(t, http.MethodPatch, "/api/v1/auth/me", superToken, map[string]any{"nombre": "Super E2E"})
+	requireStatus(t, res, http.StatusOK)
+	var perfil struct {
+		Nombre string `json:"nombre"`
+	}
+	decodeResponse(t, res, &perfil)
+	if perfil.Nombre != "Super E2E" {
+		t.Fatalf("perfil=%+v", perfil)
+	}
+
+	res = h.request(t, http.MethodPost, "/api/v1/auth/password", superToken, map[string]any{
+		"password_actual": platform.Password, "password_nueva": "Nueva123!",
+	})
+	requireStatus(t, res, http.StatusOK)
+	if _, status := h.login(t, platform.Email, platform.Password); status != http.StatusUnauthorized {
+		t.Fatalf("login con password vieja=%d want 401", status)
+	}
+	if _, status := h.login(t, platform.Email, "Nueva123!"); status != http.StatusOK {
+		t.Fatalf("login con password nueva=%d want 200", status)
+	}
 }
