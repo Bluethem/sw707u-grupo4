@@ -127,7 +127,7 @@ p {
   width: 100%;
   max-width: var(--page-max-width);
   margin: 0 auto;
-  min-height: calc(100vh - 57px);
+  min-height: calc(100vh - 66px);
 }
 
 .app-sidebar {
@@ -170,7 +170,7 @@ p {
   .app-sidebar {
     position: fixed;
     z-index: 60;
-    top: 57px;
+    top: 66px;
     bottom: 0;
     left: 0;
     overflow-y: auto;
@@ -186,7 +186,7 @@ p {
   .app-overlay.open {
     display: block;
     position: fixed;
-    inset: 57px 0 0 0;
+    inset: 66px 0 0 0;
     z-index: 50;
     background: rgba(12, 10, 9, 0.35);
   }
@@ -207,6 +207,9 @@ p {
   padding: var(--spacing-12) var(--spacing-24);
   background: var(--color-pure-white);
   border-bottom: 1px solid var(--color-stone-border);
+  position: sticky;
+  top: 0;
+  z-index: 70;
 }
 
 .app-topbar-context {
