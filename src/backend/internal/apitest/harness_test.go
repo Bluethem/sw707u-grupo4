@@ -24,6 +24,7 @@ import (
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
 	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
+	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
 	"github.com/google/uuid"
@@ -61,6 +62,12 @@ type seedData struct {
 	Token         string
 }
 
+type platformSeed struct {
+	Email    string
+	Password string
+	Token    string
+}
+
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	databaseURL := os.Getenv("DATABASE_URL")
@@ -90,7 +97,7 @@ func newHarness(t *testing.T) *harness {
 			auditoria, outbox_envios, resumen_comprobantes, resumenes_diarios,
 			comprobante_lineas, comprobantes, stock_movimientos,
 			productos_stock, productos, series_correlativos, clientes, usuarios,
-			config_catalogo, empresas, solicitudes_acceso
+			config_catalogo, empresas, solicitudes_acceso, platform_admins
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("limpiar Postgres: %v", err)
 	}
@@ -156,15 +163,17 @@ func newHarness(t *testing.T) *harness {
 	reporteSvc := &factapp.Reportes{Store: reporteRepo}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
+	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 	server := httptest.NewServer(httpapi.NewAPIHandler(httpapi.Dependencies{
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc,
-		APIKeys:     apiKeysRepo,
-		Solicitudes: solicitudesSvc,
-		Uso:         redisadapter.NewUsoStore(redisClient),
-		Metrics:     postgres.NewMetricsRepository(pool),
-		RateLimiter: redisadapter.NewRedisLimiter(redisClient),
+		APIKeys:        apiKeysRepo,
+		Solicitudes:    solicitudesSvc,
+		PlatformAdmins: platformAdminsRepo,
+		Uso:            redisadapter.NewUsoStore(redisClient),
+		Metrics:        postgres.NewMetricsRepository(pool),
+		RateLimiter:    redisadapter.NewRedisLimiter(redisClient),
 		// Holgado: los tests de rate limit crean su propia key con límite 1.
 		RateLimitPerMin: 600,
 	}))
@@ -276,8 +285,8 @@ func (h *harness) SeedAPIKey(
 	return key
 }
 
-// SeedUsuarioRol crea un usuario con el rol pedido y devuelve un token de
-// sesión real, para probar los guards de desarrollador/superadmin.
+// SeedUsuarioRol crea un usuario de tenant con el rol pedido y devuelve un
+// token de sesión real. Los superadmins ya no son usuarios de tenant.
 func (h *harness) SeedUsuarioRol(t *testing.T, empresaID string, rol gestiondomain.Rol) string {
 	t.Helper()
 	usuario, err := h.gestion.CrearUsuario(context.Background(), empresaID, gestionapp.CrearUsuarioInput{
@@ -297,6 +306,37 @@ func (h *harness) SeedUsuarioRol(t *testing.T, empresaID string, rol gestiondoma
 		t.Fatalf("crear sesion %s: %v", rol, err)
 	}
 	return token
+}
+
+// SeedPlatformAdmin crea una identidad de plataforma y una sesión con scope
+// platform, sin empresa asociada.
+func (h *harness) SeedPlatformAdmin(t *testing.T) platformSeed {
+	t.Helper()
+	email := "platform-" + uuid.NewString() + "@flowfacture.local"
+	password := "Super123!"
+	hash, err := platformauth.HashPassword(password)
+	if err != nil {
+		t.Fatalf("hash superadmin: %v", err)
+	}
+	admin, err := postgres.NewPlatformAdminRepository(h.pool).Crear(
+		context.Background(), plataformadomain.Admin{
+			ID: uuid.NewString(), Email: email, PasswordHash: hash,
+			Nombre: "Superadmin E2E", Activo: true,
+		},
+	)
+	if err != nil {
+		t.Fatalf("crear superadmin: %v", err)
+	}
+	token, err := redisadapter.GenerateToken()
+	if err != nil {
+		t.Fatalf("generar token superadmin: %v", err)
+	}
+	if err := h.sessions.Create(context.Background(), token, redisadapter.SessionData{
+		UserID: admin.ID, Rol: platformauth.RolSuperadmin, Scope: "platform",
+	}); err != nil {
+		t.Fatalf("crear sesion superadmin: %v", err)
+	}
+	return platformSeed{Email: email, Password: password, Token: token}
 }
 
 func (h *harness) SeedEmisionReady(t *testing.T) seedData {

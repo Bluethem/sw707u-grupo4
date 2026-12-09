@@ -22,6 +22,9 @@ type SessionData struct {
 	UserID    string `json:"user_id"`
 	EmpresaID string `json:"empresa_id"`
 	Rol       string `json:"rol"`
+	// Scope diferencia sesiones de tenant ("") de sesiones de plataforma
+	// ("platform"). Las sesiones antiguas sin scope se tratan como tenant.
+	Scope string `json:"scope,omitempty"`
 }
 
 type SessionStore struct {

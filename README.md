@@ -89,11 +89,10 @@ docker compose --profile tools run --rm \
   -e SUPERADMIN_EMAIL=super@flowfacture.local \
   -e SUPERADMIN_PASSWORD='Super123!' \
   -e SUPERADMIN_NOMBRE=Superadmin \
-  -e SUPERADMIN_EMPRESA_RUC=20100070970 \
   superadmin
 ```
 
-El comando es idempotente: si el correo ya existe, lo promueve a `superadmin` y actualiza la contraseña.
+El comando es idempotente: si el correo ya existe, actualiza su contraseña y nombre como superadmin de plataforma. El superadmin **no pertenece a una empresa** y solo accede a `/plataforma` (solicitudes, empresas y usuarios); no opera caja, comprobantes ni catálogo de los tenants.
 
 ---
 

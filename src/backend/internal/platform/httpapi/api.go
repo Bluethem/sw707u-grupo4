@@ -14,9 +14,16 @@ import (
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
 	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
+	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"golang.org/x/crypto/bcrypt"
 )
+
+type PlatformAdminStore interface {
+	ObtenerPorEmail(ctx context.Context, email string) (*plataformadomain.Admin, error)
+	ObtenerPorID(ctx context.Context, id string) (*plataformadomain.Admin, error)
+	Actualizar(ctx context.Context, admin plataformadomain.Admin) error
+}
 
 type SessionStore interface {
 	Create(context.Context, string, redis.SessionData) error
@@ -42,6 +49,8 @@ type Dependencies struct {
 
 	Solicitudes *plataformaapp.Service
 
+	PlatformAdmins PlatformAdminStore
+
 	Uso     platformauth.UsoStore
 	Metrics MetricsStore
 
@@ -52,21 +61,22 @@ type Dependencies struct {
 }
 
 type API struct {
-	gestion      *gestionapp.Service
-	usuarios     gestionapp.UsuarioRepository
-	sessions     SessionStore
-	emisor       *factapp.Emisor
-	query        ports.ComprobanteQuery
-	comprobantes *factapp.Comprobantes
-	documentos   *factapp.Documentos
-	consulta     *factapp.Consulta
-	resumenes    *factapp.Resumenes
-	reportes     *factapp.Reportes
-	credenciales *factapp.CredencialesSunat
-	apiKeys      APIKeysStore
-	solicitudes  *plataformaapp.Service
-	uso          platformauth.UsoStore
-	metrics      MetricsStore
+	gestion        *gestionapp.Service
+	usuarios       gestionapp.UsuarioRepository
+	sessions       SessionStore
+	emisor         *factapp.Emisor
+	query          ports.ComprobanteQuery
+	comprobantes   *factapp.Comprobantes
+	documentos     *factapp.Documentos
+	consulta       *factapp.Consulta
+	resumenes      *factapp.Resumenes
+	reportes       *factapp.Reportes
+	credenciales   *factapp.CredencialesSunat
+	apiKeys        APIKeysStore
+	solicitudes    *plataformaapp.Service
+	platformAdmins PlatformAdminStore
+	uso            platformauth.UsoStore
+	metrics        MetricsStore
 
 	rateLimiter           RateLimiter
 	rateLimitPerMin       int
@@ -80,11 +90,12 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		emisor: deps.Emisor, query: deps.Query, comprobantes: deps.Comprobantes,
 		documentos: deps.Documentos, consulta: deps.Consulta, resumenes: deps.Resumenes,
 		reportes: deps.Reportes, credenciales: deps.Credenciales,
-		apiKeys:     deps.APIKeys,
-		solicitudes: deps.Solicitudes,
-		uso:         deps.Uso,
-		metrics:     deps.Metrics,
-		rateLimiter: deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
+		apiKeys:        deps.APIKeys,
+		solicitudes:    deps.Solicitudes,
+		platformAdmins: deps.PlatformAdmins,
+		uso:            deps.Uso,
+		metrics:        deps.Metrics,
+		rateLimiter:    deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
 		publicRateLimitPerMin: deps.PublicRateLimitPerMin, loginRateLimitPerMin: deps.LoginRateLimitPerMin,
 	}
 	mux := http.NewServeMux()
@@ -101,10 +112,10 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		platformauth.RolDesarrollador, platformauth.RolSuperadmin,
 	}
 	tenant := []string{
-		platformauth.RolAdministrador, platformauth.RolCajero, platformauth.RolSuperadmin,
+		platformauth.RolAdministrador, platformauth.RolCajero,
 	}
-	admins := []string{platformauth.RolAdministrador, platformauth.RolSuperadmin}
-	developers := []string{platformauth.RolDesarrollador, platformauth.RolSuperadmin}
+	admins := []string{platformauth.RolAdministrador}
+	developers := []string{platformauth.RolDesarrollador}
 	superadmins := []string{platformauth.RolSuperadmin}
 
 	session := func(roles ...string) func(http.HandlerFunc) http.Handler {
@@ -225,6 +236,22 @@ func (a *API) lookupSession(ctx context.Context, token string) (platformauth.Use
 	if session == nil {
 		return platformauth.User{}, platformauth.ErrSessionNotFound
 	}
+	if session.Scope == "platform" {
+		if a.platformAdmins == nil {
+			return platformauth.User{}, platformauth.ErrSessionNotFound
+		}
+		admin, err := a.platformAdmins.ObtenerPorID(ctx, session.UserID)
+		if err != nil {
+			return platformauth.User{}, err
+		}
+		if admin == nil || !admin.Activo {
+			_ = a.sessions.Delete(ctx, token)
+			return platformauth.User{}, platformauth.ErrSessionNotFound
+		}
+		return platformauth.User{
+			ID: admin.ID, Rol: platformauth.RolSuperadmin,
+		}, nil
+	}
 	// Redis solo dice que el token existe. El estado y el rol se leen de la
 	// base en cada petición: así desactivar a alguien o cambiarle el rol tiene
 	// efecto inmediato y no al vencer la sesión (8 h).
@@ -251,7 +278,34 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	usuario, err := a.usuarios.ObtenerPorEmail(r.Context(), gestiondomain.NormalizarEmail(input.Email))
+	email := gestiondomain.NormalizarEmail(input.Email)
+	if a.platformAdmins != nil {
+		admin, err := a.platformAdmins.ObtenerPorEmail(r.Context(), email)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		if admin != nil {
+			if !admin.Activo || platformauth.VerifyPassword(admin.PasswordHash, input.Password) != nil {
+				writeError(w, http.StatusUnauthorized, "credenciales invalidas")
+				return
+			}
+			token, err := redis.GenerateToken()
+			if err != nil {
+				writeDomainError(w, err)
+				return
+			}
+			if err := a.sessions.Create(r.Context(), token, redis.SessionData{
+				UserID: admin.ID, Rol: platformauth.RolSuperadmin, Scope: "platform",
+			}); err != nil {
+				writeDomainError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"token": token})
+			return
+		}
+	}
+	usuario, err := a.usuarios.ObtenerPorEmail(r.Context(), email)
 	if errors.Is(err, gestiondomain.ErrNoEncontrado) {
 		writeError(w, http.StatusUnauthorized, "credenciales invalidas")
 		return
@@ -314,6 +368,27 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	current, _ := platformauth.UserFromContext(r.Context())
+	if current.Rol == platformauth.RolSuperadmin && current.EmpresaID == "" {
+		if a.platformAdmins == nil {
+			writeError(w, http.StatusInternalServerError, "error interno")
+			return
+		}
+		admin, err := a.platformAdmins.ObtenerPorID(r.Context(), current.ID)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		if admin == nil {
+			writeError(w, http.StatusUnauthorized, "no autorizado")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"usuario": platformAdminResponse(*admin),
+			"empresa": nil,
+			"rol":     platformauth.RolSuperadmin,
+		})
+		return
+	}
 	usuario, err := a.usuarios.Obtener(r.Context(), current.EmpresaID, current.ID)
 	if err != nil {
 		writeDomainError(w, err)

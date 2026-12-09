@@ -19,9 +19,7 @@ func TestPuedeAsignarRol(t *testing.T) {
 		{platformauth.RolAdministrador, gestiondomain.RolCajero, true},
 		{platformauth.RolAdministrador, gestiondomain.RolDesarrollador, true},
 		{platformauth.RolAdministrador, gestiondomain.RolAdministrador, true},
-		{platformauth.RolAdministrador, gestiondomain.RolSuperadmin, false},
-		{platformauth.RolSuperadmin, gestiondomain.RolSuperadmin, true},
-		{platformauth.RolSuperadmin, gestiondomain.RolAdministrador, true},
+		{platformauth.RolAdministrador, gestiondomain.Rol("superadmin"), false},
 		{platformauth.RolDesarrollador, gestiondomain.RolCajero, false},
 	}
 	for _, caso := range casos {
@@ -32,14 +30,11 @@ func TestPuedeAsignarRol(t *testing.T) {
 }
 
 func TestPuedeGestionarUsuario(t *testing.T) {
-	if puedeGestionarUsuario(platformauth.RolAdministrador, gestiondomain.RolSuperadmin) {
-		t.Fatal("admin no debe gestionar superadmin")
-	}
 	if !puedeGestionarUsuario(platformauth.RolAdministrador, gestiondomain.RolDesarrollador) {
 		t.Fatal("admin debe gestionar desarrollador")
 	}
-	if !puedeGestionarUsuario(platformauth.RolSuperadmin, gestiondomain.RolSuperadmin) {
-		t.Fatal("superadmin gestiona a cualquiera")
+	if puedeGestionarUsuario(platformauth.RolDesarrollador, gestiondomain.RolCajero) {
+		t.Fatal("desarrollador no gestiona usuarios")
 	}
 }
 

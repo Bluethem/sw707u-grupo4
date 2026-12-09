@@ -11,7 +11,6 @@ func TestValidarRol_PortalDesarrolladores(t *testing.T) {
 		domain.RolAdministrador,
 		domain.RolCajero,
 		domain.RolDesarrollador,
-		domain.RolSuperadmin,
 	}
 	for _, rol := range validos {
 		if err := domain.ValidarRol(rol); err != nil {
@@ -20,5 +19,8 @@ func TestValidarRol_PortalDesarrolladores(t *testing.T) {
 	}
 	if err := domain.ValidarRol(domain.Rol("gerente")); err == nil {
 		t.Fatal("rol desconocido debe fallar")
+	}
+	if err := domain.ValidarRol(domain.Rol("superadmin")); err == nil {
+		t.Fatal("superadmin ya no es un rol de tenant")
 	}
 }

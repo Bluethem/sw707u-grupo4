@@ -16,7 +16,6 @@ const (
 	RolAdministrador Rol = "administrador"
 	RolCajero        Rol = "cajero"
 	RolDesarrollador Rol = "desarrollador"
-	RolSuperadmin    Rol = "superadmin"
 )
 
 type TipoSerie string
@@ -145,7 +144,7 @@ func ValidarEmail(email string) error {
 
 func ValidarRol(rol Rol) error {
 	switch rol {
-	case RolAdministrador, RolCajero, RolDesarrollador, RolSuperadmin:
+	case RolAdministrador, RolCajero, RolDesarrollador:
 		return nil
 	default:
 		return fmt.Errorf("%w: rol invalido", ErrInvalido)

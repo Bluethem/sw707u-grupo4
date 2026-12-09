@@ -115,6 +115,7 @@ func run() error {
 	credencialesSvc := &factapp.CredencialesSunat{Repo: credsRepo, AllowProduction: cfg.SunatAllowProduction}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
+	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 
 	uow := postgres.NewUnitOfWork(pool)
 	comprobantes := postgres.NewComprobante()
@@ -164,6 +165,7 @@ func run() error {
 		Credenciales:    credencialesSvc,
 		APIKeys:         apiKeysRepo,
 		Solicitudes:     solicitudesSvc,
+		PlatformAdmins:  platformAdminsRepo,
 		Uso:             redisadapter.NewUsoStore(redisClient),
 		Metrics:         postgres.NewMetricsRepository(pool),
 		RateLimiter:     redisadapter.NewRedisLimiter(redisClient),

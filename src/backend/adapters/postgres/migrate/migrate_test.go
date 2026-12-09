@@ -45,6 +45,7 @@ func TestUp(t *testing.T) {
 		"api_keys",
 		"blobs",
 		"solicitudes_acceso",
+		"platform_admins",
 	}
 	for _, table := range tables {
 		var exists bool

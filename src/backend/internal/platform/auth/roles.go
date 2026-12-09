@@ -10,19 +10,18 @@ const (
 	RolIntegracion = "integracion"
 )
 
-// EsRolTenant indica si el rol puede operar la facturación de su propia
-// empresa. El superadmin no puede cambiar de empresa: todos los handlers
-// filtran por el EmpresaID de la sesión.
+// EsRolTenant indica si el rol puede operar la facturación de su empresa.
+// El superadmin ya no es un usuario de tenant: vive en platform_admins.
 func EsRolTenant(rol string) bool {
-	return rol == RolAdministrador || rol == RolSuperadmin
+	return rol == RolAdministrador
 }
 
 // EsRolDesarrollo indica si el rol entra al portal de desarrolladores.
 func EsRolDesarrollo(rol string) bool {
-	return rol == RolDesarrollador || rol == RolSuperadmin
+	return rol == RolDesarrollador
 }
 
 // EsRolDocs indica si el rol puede leer la documentación autenticada.
 func EsRolDocs(rol string) bool {
-	return EsRolTenant(rol) || rol == RolDesarrollador
+	return rol == RolAdministrador || rol == RolDesarrollador
 }

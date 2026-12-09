@@ -8,6 +8,7 @@ import (
 
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 )
 
@@ -107,28 +108,29 @@ func usuarioResponse(usuario gestiondomain.Usuario) map[string]any {
 	}
 }
 
+func platformAdminResponse(admin plataformadomain.Admin) map[string]any {
+	return map[string]any{
+		"id": admin.ID, "empresa_id": "", "email": admin.Email,
+		"nombre": admin.Nombre, "rol": platformauth.RolSuperadmin,
+		"activo": admin.Activo, "creado_en": admin.CreadoEn,
+	}
+}
+
 // puedeAsignarRol limita qué roles puede crear o asignar cada actor. El
 // administrador de una empresa no puede crear ni asignar superadmins; ese rol
 // queda reservado a otra persona con ese mismo rol.
 func puedeAsignarRol(actorRol string, rol gestiondomain.Rol) bool {
-	switch actorRol {
-	case platformauth.RolSuperadmin:
-		return true
-	case platformauth.RolAdministrador:
-		return rol != gestiondomain.RolSuperadmin
-	default:
+	if actorRol != platformauth.RolAdministrador {
 		return false
 	}
+	// superadmin es una identidad de plataforma, no un rol de tenant. Los
+	// roles desconocidos pasan para que la validación de dominio responda 400.
+	return string(rol) != platformauth.RolSuperadmin
 }
 
-// puedeGestionarUsuario evita que un administrador desactive o modifique a un
-// superadmin. El superadmin sí puede gestionar a cualquiera.
-func puedeGestionarUsuario(actorRol string, objetivoRol gestiondomain.Rol) bool {
-	if actorRol == platformauth.RolSuperadmin {
-		return true
-	}
-	if actorRol == platformauth.RolAdministrador {
-		return string(objetivoRol) != platformauth.RolSuperadmin
-	}
-	return false
+// puedeGestionarUsuario: los usuarios de plataforma ya no viven en la tabla
+// de usuarios, así que el admin de un tenant puede gestionar a todos los
+// usuarios de su empresa.
+func puedeGestionarUsuario(actorRol string, _ gestiondomain.Rol) bool {
+	return actorRol == platformauth.RolAdministrador
 }

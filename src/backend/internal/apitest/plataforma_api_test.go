@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
 	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 )
 
@@ -33,12 +32,32 @@ func rucNuevo() string {
 func TestAPI_Plataforma_SolicitudAprobadaCreaTenant(t *testing.T) {
 	h := newHarness(t)
 	seed := h.SeedEmpresaAdmin(t)
-	superToken := h.SeedUsuarioRol(t, seed.EmpresaID, gestiondomain.RolSuperadmin)
+	platform := h.SeedPlatformAdmin(t)
+	superToken, status := h.login(t, platform.Email, platform.Password)
+	if status != http.StatusOK {
+		t.Fatalf("login superadmin: %d", status)
+	}
+
+	// El superadmin de plataforma no tiene empresa ni entra a rutas de tenant.
+	var mePlatform struct {
+		Rol     string `json:"rol"`
+		Empresa any    `json:"empresa"`
+	}
+	res := h.request(t, http.MethodGet, "/api/v1/auth/me", superToken, nil)
+	requireStatus(t, res, http.StatusOK)
+	decodeResponse(t, res, &mePlatform)
+	if mePlatform.Rol != "superadmin" || mePlatform.Empresa != nil {
+		t.Fatalf("me plataforma=%+v", mePlatform)
+	}
+	for _, ruta := range []string{"/api/v1/usuarios", "/api/v1/api-keys", "/api/v1/comprobantes"} {
+		res = h.request(t, http.MethodGet, ruta, superToken, nil)
+		requireStatus(t, res, http.StatusForbidden)
+	}
 
 	ruc := rucNuevo()
 	email := fmt.Sprintf("nuevo-%d@empresa.test", time.Now().UnixNano())
 
-	res := h.request(t, http.MethodPost, "/api/v1/solicitudes-acceso", "", map[string]any{
+	res = h.request(t, http.MethodPost, "/api/v1/solicitudes-acceso", "", map[string]any{
 		"ruc": ruc, "razon_social": "Ecommerce Externo SAC",
 		"admin_nombre": "Ana Externo", "admin_email": email,
 	})
