@@ -33,6 +33,9 @@ export type APIKeyItem = {
   activo: boolean;
   creado_por?: string | null;
   creado_por_email?: string;
+  webhook_url?: string;
+  webhook_events?: string[];
+  webhook_activo?: boolean;
   creado_en: string;
   ultimo_uso_en?: string | null;
 };

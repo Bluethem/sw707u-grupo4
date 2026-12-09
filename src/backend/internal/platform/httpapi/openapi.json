@@ -1,0 +1,437 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "FlowFacture API",
+    "version": "1.0.0",
+    "description": "Emisión de comprobantes electrónicos a SUNAT por tenant. Usa una API key del portal de desarrolladores."
+  },
+  "servers": [
+    { "url": "http://localhost:8080", "description": "Local" }
+  ],
+  "security": [{ "bearerAuth": [] }],
+  "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": ["Autenticación"],
+        "summary": "Login de usuario del portal",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": { "type": "string", "format": "email" },
+                  "password": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Token de sesión",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object", "properties": { "token": { "type": "string" } } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/NoAutorizado" }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": ["Autenticación"],
+        "summary": "Datos del usuario y su empresa",
+        "responses": {
+          "200": { "description": "Usuario autenticado" },
+          "401": { "$ref": "#/components/responses/NoAutorizado" }
+        }
+      }
+    },
+    "/api/v1/comprobantes": {
+      "post": {
+        "tags": ["Comprobantes"],
+        "summary": "Emite una boleta o factura usando el catálogo",
+        "security": [{ "bearerAuth": [] }, { "apiKeyAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ComprobanteInput" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Comprobante creado", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Comprobante" } } } },
+          "200": { "description": "Idempotencia: ya existía", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Comprobante" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/NoAutorizado" },
+          "403": { "$ref": "#/components/responses/Prohibido" },
+          "429": { "$ref": "#/components/responses/Limite" }
+        }
+      },
+      "get": {
+        "tags": ["Comprobantes"],
+        "summary": "Lista comprobantes de la empresa",
+        "security": [{ "bearerAuth": [] }, { "apiKeyAuth": [] }],
+        "parameters": [
+          { "name": "tipo", "in": "query", "schema": { "type": "string", "enum": ["boleta", "factura"] } },
+          { "name": "estado", "in": "query", "schema": { "type": "string" } },
+          { "name": "fecha_desde", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "fecha_hasta", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 50 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "default": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "Listado paginado" },
+          "401": { "$ref": "#/components/responses/NoAutorizado" }
+        }
+      }
+    },
+    "/api/v1/comprobantes/libre": {
+      "post": {
+        "tags": ["Comprobantes"],
+        "summary": "Emite una venta con líneas libres (solo API key)",
+        "security": [{ "apiKeyAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/ComprobanteLibreInput" } }
+          }
+        },
+        "responses": {
+          "201": { "description": "Comprobante creado", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Comprobante" } } } },
+          "200": { "description": "Idempotencia: ya existía" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/NoAutorizado" },
+          "403": { "$ref": "#/components/responses/Prohibido" },
+          "429": { "$ref": "#/components/responses/Limite" }
+        }
+      }
+    },
+    "/api/v1/comprobantes/{id}": {
+      "get": {
+        "tags": ["Comprobantes"],
+        "summary": "Obtiene un comprobante por ID",
+        "security": [{ "bearerAuth": [] }, { "apiKeyAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Comprobante", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Comprobante" } } } },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/comprobantes/{id}/{formato}": {
+      "get": {
+        "tags": ["Comprobantes"],
+        "summary": "Descarga PDF, XML o CDR",
+        "security": [{ "bearerAuth": [] }, { "apiKeyAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "formato", "in": "path", "required": true, "schema": { "type": "string", "enum": ["pdf", "xml", "cdr"] } }
+        ],
+        "responses": {
+          "200": { "description": "Archivo", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/clientes": {
+      "get": {
+        "tags": ["Clientes"],
+        "summary": "Lista clientes",
+        "security": [{ "bearerAuth": [] }, { "apiKeyAuth": [] }],
+        "responses": { "200": { "description": "Clientes" } }
+      },
+      "post": {
+        "tags": ["Clientes"],
+        "summary": "Crea un cliente",
+        "security": [{ "bearerAuth": [] }, { "apiKeyAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClienteInput" } } }
+        },
+        "responses": { "201": { "description": "Cliente creado" }, "400": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/v1/productos": {
+      "get": {
+        "tags": ["Catálogo"],
+        "summary": "Lista productos",
+        "security": [{ "bearerAuth": [] }, { "apiKeyAuth": [] }],
+        "responses": { "200": { "description": "Productos" } }
+      }
+    },
+    "/api/v1/series": {
+      "get": {
+        "tags": ["Catálogo"],
+        "summary": "Lista series disponibles",
+        "security": [{ "bearerAuth": [] }, { "apiKeyAuth": [] }],
+        "responses": { "200": { "description": "Series" } }
+      }
+    },
+    "/api/v1/api-keys": {
+      "get": {
+        "tags": ["API Keys"],
+        "summary": "Lista API keys de la empresa",
+        "responses": { "200": { "description": "API keys" }, "403": { "$ref": "#/components/responses/Prohibido" } }
+      },
+      "post": {
+        "tags": ["API Keys"],
+        "summary": "Crea una API key con scopes",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/APIKeyInput" } } }
+        },
+        "responses": {
+          "201": { "description": "Key creada; el campo key se muestra una sola vez" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Prohibido" }
+        }
+      }
+    },
+    "/api/v1/api-keys/{id}": {
+      "delete": {
+        "tags": ["API Keys"],
+        "summary": "Revoca una API key",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "204": { "description": "Revocada" }, "403": { "$ref": "#/components/responses/Prohibido" } }
+      }
+    },
+    "/api/v1/api-keys/{id}/webhook": {
+      "get": {
+        "tags": ["Webhooks"],
+        "summary": "Obtiene la configuración de webhook de una key",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Configuración" }, "404": { "$ref": "#/components/responses/Error" } }
+      },
+      "put": {
+        "tags": ["Webhooks"],
+        "summary": "Configura URL, eventos y secreto HMAC",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WebhookConfigInput" } } }
+        },
+        "responses": {
+          "200": { "description": "Configuración guardada; secret se devuelve al generarse/rotarse" },
+          "400": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "tags": ["Webhooks"],
+        "summary": "Elimina la configuración de webhook",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "204": { "description": "Eliminado" } }
+      }
+    },
+    "/api/v1/api-keys/{id}/webhook/deliveries": {
+      "get": {
+        "tags": ["Webhooks"],
+        "summary": "Lista las últimas entregas",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Entregas" } }
+      }
+    },
+    "/api/v1/api-keys/{id}/webhook/probar": {
+      "post": {
+        "tags": ["Webhooks"],
+        "summary": "Encola una entrega de prueba",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "202": { "description": "Entrega encolada" },
+          "409": { "description": "Webhook no configurado" }
+        }
+      }
+    },
+    "/api/v1/developers/usage": {
+      "get": {
+        "tags": ["Consumo"],
+        "summary": "Consumo diario por API key",
+        "responses": { "200": { "description": "Consumo" }, "403": { "$ref": "#/components/responses/Prohibido" } }
+      }
+    },
+    "/api/v1/solicitudes-acceso": {
+      "post": {
+        "tags": ["Onboarding"],
+        "summary": "Solicita acceso como empresa (público)",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SolicitudEmpresaInput" } } }
+        },
+        "responses": { "201": { "description": "Solicitud recibida" }, "400": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/v1/solicitudes-desarrollador": {
+      "post": {
+        "tags": ["Onboarding"],
+        "summary": "Solicita acceso como desarrollador de una empresa (público)",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SolicitudDesarrolladorInput" } } }
+        },
+        "responses": { "201": { "description": "Solicitud recibida" }, "400": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": ["Docs"],
+        "summary": "Especificación OpenAPI",
+        "responses": { "200": { "description": "OpenAPI JSON" } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer" },
+      "apiKeyAuth": { "type": "apiKey", "in": "header", "name": "X-API-Key" }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": { "type": "string", "maxLength": 128 },
+        "description": "Clave única por operación. Repetirla devuelve el mismo comprobante."
+      }
+    },
+    "responses": {
+      "Error": { "description": "Error de validación", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "NoAutorizado": { "description": "Sesión o API key inválida", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Prohibido": { "description": "Rol o scope insuficiente", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Limite": {
+        "description": "Rate limit o cuota diaria excedida",
+        "headers": { "Retry-After": { "schema": { "type": "integer" }, "description": "Segundos para reintentar" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" } }
+      },
+      "ClienteInput": {
+        "type": "object",
+        "required": ["tipo_doc", "numero", "razon_social"],
+        "properties": {
+          "tipo_doc": { "type": "string", "enum": ["DNI", "RUC"] },
+          "numero": { "type": "string" },
+          "razon_social": { "type": "string" }
+        }
+      },
+      "LineaInput": {
+        "type": "object",
+        "required": ["producto_id", "cantidad", "precio_unitario", "afectacion"],
+        "properties": {
+          "producto_id": { "type": "string" },
+          "cantidad": { "type": "integer", "minimum": 1 },
+          "precio_unitario": { "type": "string", "example": "118.00" },
+          "afectacion": { "type": "string", "enum": ["gravado", "exonerado", "inafecto"] }
+        }
+      },
+      "LineaLibreInput": {
+        "type": "object",
+        "required": ["descripcion", "cantidad", "precio_unitario", "afectacion"],
+        "properties": {
+          "descripcion": { "type": "string" },
+          "unidad": { "type": "string", "example": "NIU" },
+          "cantidad": { "type": "integer", "minimum": 1 },
+          "precio_unitario": { "type": "string", "example": "118.00" },
+          "afectacion": { "type": "string", "enum": ["gravado", "exonerado", "inafecto"] }
+        }
+      },
+      "ComprobanteInput": {
+        "type": "object",
+        "required": ["tipo", "serie", "lineas"],
+        "properties": {
+          "tipo": { "type": "string", "enum": ["boleta", "factura"] },
+          "serie": { "type": "string", "example": "B001" },
+          "cliente": { "$ref": "#/components/schemas/ClienteInput" },
+          "lineas": { "type": "array", "items": { "$ref": "#/components/schemas/LineaInput" } }
+        }
+      },
+      "ComprobanteLibreInput": {
+        "type": "object",
+        "required": ["tipo", "serie", "lineas"],
+        "properties": {
+          "tipo": { "type": "string", "enum": ["boleta", "factura"] },
+          "serie": { "type": "string", "example": "B001" },
+          "cliente": { "$ref": "#/components/schemas/ClienteInput" },
+          "lineas": { "type": "array", "items": { "$ref": "#/components/schemas/LineaLibreInput" } }
+        }
+      },
+      "Comprobante": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "tipo": { "type": "string" },
+          "serie": { "type": "string" },
+          "numero": { "type": "integer" },
+          "estado": { "type": "string" },
+          "cliente": { "$ref": "#/components/schemas/ClienteInput" },
+          "valor_venta": { "type": "string" },
+          "igv": { "type": "string" },
+          "total": { "type": "string" },
+          "lineas": { "type": "array", "items": { "type": "object" } },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "APIKeyInput": {
+        "type": "object",
+        "required": ["nombre", "scopes"],
+        "properties": {
+          "nombre": { "type": "string" },
+          "scopes": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["comprobantes:write", "comprobantes:read", "catalogo:read", "catalogo:write", "clientes:write", "clientes:read"] }
+          },
+          "rate_limit_per_min": { "type": "integer", "default": 60 },
+          "daily_request_limit": { "type": "integer", "default": 1000 }
+        }
+      },
+      "WebhookConfigInput": {
+        "type": "object",
+        "required": ["url", "events", "activo"],
+        "properties": {
+          "url": { "type": "string", "format": "uri" },
+          "events": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["comprobante.aceptado", "comprobante.rechazado", "comprobante.observado", "comprobante.anulado"] }
+          },
+          "activo": { "type": "boolean" },
+          "rotar_secret": { "type": "boolean" }
+        }
+      },
+      "SolicitudEmpresaInput": {
+        "type": "object",
+        "required": ["ruc", "razon_social", "admin_nombre", "admin_email"],
+        "properties": {
+          "ruc": { "type": "string", "example": "20100070970" },
+          "razon_social": { "type": "string" },
+          "admin_nombre": { "type": "string" },
+          "admin_email": { "type": "string", "format": "email" }
+        }
+      },
+      "SolicitudDesarrolladorInput": {
+        "type": "object",
+        "required": ["ruc", "nombre", "email"],
+        "properties": {
+          "ruc": { "type": "string", "example": "20100070970" },
+          "nombre": { "type": "string" },
+          "email": { "type": "string", "format": "email" }
+        }
+      }
+    }
+  }
+}

@@ -94,6 +94,13 @@ El alta de una empresa externa se hace por solicitud y aprobación:
 - `/plataforma/empresas`: listar tenants, ver conteos de usuarios/comprobantes, activar/desactivar (al desactivar se cierran sus sesiones).
 - `/plataforma/usuarios`: listar usuarios de todos los tenants, activar/desactivar y resetear contraseña. No expone productos, comprobantes ni API keys.
 
+### Documentación y webhooks
+
+- `/developers/docs`: documentación autenticada con curl y TypeScript, errores, rate limits e idempotencia.
+- `GET /api/openapi.json`: especificación OpenAPI autenticada.
+- `/developers/webhooks`: URL, eventos (`aceptado`, `rechazado`, `observado`, `anulado`), secreto HMAC y log de entregas con reintentos.
+- Firma: `X-FlowFacture-Signature: t=<unix>,v1=<HMAC-SHA256(secret, t + "." + body)>`.
+
 Para crear el primer superadmin:
 
 ```bash

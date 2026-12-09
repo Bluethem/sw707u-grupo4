@@ -25,6 +25,7 @@ import (
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/config"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/secrets"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/webhooks"
 	"github.com/jackc/pgx/v5/pgxpool"
 	redislib "github.com/redis/go-redis/v9"
 )
@@ -119,6 +120,7 @@ func run() error {
 	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 	plataformaRepo := postgres.NewPlataformaRepository(pool)
+	webhookSvc := webhooks.NewService(postgres.NewWebhookRepository(pool), postgres.NewComprobanteQuery(pool))
 
 	var notificacionesSvc *notificaciones.Service
 	if cfg.EmailEnabled {
@@ -181,6 +183,7 @@ func run() error {
 		Empresas:           empresas,
 		PlatformAdmins:     platformAdminsRepo,
 		Plataforma:         plataformaRepo,
+		Webhooks:           webhookSvc,
 		Notificaciones:     notificacionesSvc,
 		Uso:                redisadapter.NewUsoStore(redisClient),
 		Metrics:            postgres.NewMetricsRepository(pool),

@@ -35,13 +35,16 @@ function seccionesPara(rol: RolUsuario | null): Seccion[] {
       { href: "/admin/empresa", label: "Empresa" },
       { href: "/admin/auditoria", label: "Auditoría" },
       { href: "/admin/configuracion", label: "Configuración" },
+      { href: "/developers/docs", label: "Documentación" },
     ],
   };
   const desarrollo: Seccion = {
     titulo: "Desarrollo",
     items: [
+      { href: "/developers/docs", label: "Documentación" },
       { href: "/developers/api-keys", label: "API Keys" },
       { href: "/developers/usage", label: "Consumo" },
+      { href: "/developers/webhooks", label: "Webhooks" },
     ],
   };
 

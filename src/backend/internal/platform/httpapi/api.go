@@ -17,6 +17,7 @@ import (
 	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
 	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/webhooks"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -56,6 +57,7 @@ type Dependencies struct {
 
 	PlatformAdmins PlatformAdminStore
 	Plataforma     PlataformaStore
+	Webhooks       *webhooks.Service
 
 	Notificaciones *notificaciones.Service
 
@@ -86,6 +88,7 @@ type API struct {
 	empresas           EmpresaFinder
 	platformAdmins     PlatformAdminStore
 	plataforma         PlataformaStore
+	webhooks           *webhooks.Service
 	notificaciones     *notificaciones.Service
 	uso                platformauth.UsoStore
 	metrics            MetricsStore
@@ -108,6 +111,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		empresas:           deps.Empresas,
 		platformAdmins:     deps.PlatformAdmins,
 		plataforma:         deps.Plataforma,
+		webhooks:           deps.Webhooks,
 		notificaciones:     deps.Notificaciones,
 		uso:                deps.Uso,
 		metrics:            deps.Metrics,
@@ -139,6 +143,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	admins := []string{platformauth.RolAdministrador}
 	developers := []string{platformauth.RolDesarrollador}
 	superadmins := []string{platformauth.RolSuperadmin}
+	docs := []string{platformauth.RolAdministrador, platformauth.RolDesarrollador, platformauth.RolSuperadmin}
 
 	session := func(roles ...string) func(http.HandlerFunc) http.Handler {
 		return func(handler http.HandlerFunc) http.Handler {
@@ -166,6 +171,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/auth/me", sinLimite(todos...)(api.me))
 	mux.Handle("PATCH /api/v1/auth/me", session(todos...)(api.actualizarPerfil))
 	mux.Handle("POST /api/v1/auth/password", session(todos...)(api.cambiarPassword))
+	mux.Handle("GET /api/openapi.json", session(docs...)(api.openapi))
 
 	mux.Handle("POST /api/v1/comprobantes",
 		apiOrSession(platformauth.ScopeComprobantesWrite, tenant...)(api.emitirComprobante))
@@ -214,6 +220,11 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/api-keys", session(developers...)(api.listarAPIKeys))
 	mux.Handle("POST /api/v1/api-keys", session(developers...)(api.crearAPIKey))
 	mux.Handle("DELETE /api/v1/api-keys/{id}", session(developers...)(api.desactivarAPIKey))
+	mux.Handle("GET /api/v1/api-keys/{id}/webhook", session(developers...)(api.obtenerWebhook))
+	mux.Handle("PUT /api/v1/api-keys/{id}/webhook", session(developers...)(api.guardarWebhook))
+	mux.Handle("DELETE /api/v1/api-keys/{id}/webhook", session(developers...)(api.eliminarWebhook))
+	mux.Handle("GET /api/v1/api-keys/{id}/webhook/deliveries", session(developers...)(api.listarEntregasWebhook))
+	mux.Handle("POST /api/v1/api-keys/{id}/webhook/probar", session(developers...)(api.probarWebhook))
 	mux.Handle("GET /api/v1/developers/usage", session(developers...)(api.obtenerConsumo))
 
 	// Plataforma: solo superadmin.

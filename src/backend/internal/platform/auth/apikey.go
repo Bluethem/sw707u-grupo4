@@ -83,6 +83,9 @@ type APIKeyInfo struct {
 	Scopes            []string   `json:"scopes"`
 	RateLimitPerMin   int        `json:"rate_limit_per_min"`
 	DailyRequestLimit int        `json:"daily_request_limit"`
+	WebhookURL        string     `json:"webhook_url,omitempty"`
+	WebhookEvents     []string   `json:"webhook_events,omitempty"`
+	WebhookActivo     bool       `json:"webhook_activo"`
 	Activo            bool       `json:"activo"`
 	CreadoPor         *string    `json:"creado_por,omitempty"`
 	CreadoPorEmail    string     `json:"creado_por_email,omitempty"`

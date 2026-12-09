@@ -42,6 +42,7 @@ func (r *APIKeysRepository) ObtenerPorHash(ctx context.Context, hash string) (*p
 	row := r.pool.QueryRow(ctx, `
 		SELECT k.id, k.empresa_id, k.nombre, k.key_prefix, k.scopes, k.rate_limit_per_min,
 		       k.daily_request_limit, k.activo, k.creado_por, COALESCE(u.email, ''),
+		       k.webhook_url, k.webhook_events, k.webhook_activo,
 		       k.creado_en, k.ultimo_uso_en
 		FROM api_keys k
 		LEFT JOIN usuarios u ON u.id = k.creado_por
@@ -69,6 +70,7 @@ func (r *APIKeysRepository) Listar(ctx context.Context, empresaID string) ([]pla
 	rows, err := r.pool.Query(ctx, `
 		SELECT k.id, k.empresa_id, k.nombre, k.key_prefix, k.scopes, k.rate_limit_per_min,
 		       k.daily_request_limit, k.activo, k.creado_por, COALESCE(u.email, ''),
+		       k.webhook_url, k.webhook_events, k.webhook_activo,
 		       k.creado_en, k.ultimo_uso_en
 		FROM api_keys k
 		LEFT JOIN usuarios u ON u.id = k.creado_por
@@ -108,11 +110,13 @@ type apiKeyScanner interface {
 
 func scanAPIKey(row apiKeyScanner) (*platformauth.APIKeyInfo, error) {
 	var info platformauth.APIKeyInfo
-	var rawScopes []byte
+	var rawScopes, rawWebhookEvents []byte
 	if err := row.Scan(
 		&info.ID, &info.EmpresaID, &info.Nombre, &info.KeyPrefix, &rawScopes,
 		&info.RateLimitPerMin, &info.DailyRequestLimit, &info.Activo,
-		&info.CreadoPor, &info.CreadoPorEmail, &info.CreadoEn, &info.UltimoUsoEn,
+		&info.CreadoPor, &info.CreadoPorEmail,
+		&info.WebhookURL, &rawWebhookEvents, &info.WebhookActivo,
+		&info.CreadoEn, &info.UltimoUsoEn,
 	); err != nil {
 		return nil, err
 	}
@@ -121,7 +125,13 @@ func scanAPIKey(row apiKeyScanner) (*platformauth.APIKeyInfo, error) {
 			return nil, fmt.Errorf("leer scopes api key: %w", err)
 		}
 	}
+	if len(rawWebhookEvents) > 0 {
+		if err := json.Unmarshal(rawWebhookEvents, &info.WebhookEvents); err != nil {
+			return nil, fmt.Errorf("leer webhook events api key: %w", err)
+		}
+	}
 	info.Scopes = normalizarScopes(info.Scopes)
+	info.WebhookEvents = normalizarScopes(info.WebhookEvents)
 	return &info, nil
 }
 

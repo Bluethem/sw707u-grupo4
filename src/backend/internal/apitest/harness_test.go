@@ -28,6 +28,7 @@ import (
 	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/webhooks"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	redislib "github.com/redis/go-redis/v9"
@@ -99,7 +100,7 @@ func newHarness(t *testing.T) *harness {
 			comprobante_lineas, comprobantes, stock_movimientos,
 			productos_stock, productos, series_correlativos, clientes, usuarios,
 			config_catalogo, empresas, solicitudes_acceso, platform_admins,
-			email_outbox, invitaciones
+			email_outbox, invitaciones, webhook_entregas
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("limpiar Postgres: %v", err)
 	}
@@ -168,6 +169,7 @@ func newHarness(t *testing.T) *harness {
 	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 	plataformaRepo := postgres.NewPlataformaRepository(pool)
+	webhookSvc := webhooks.NewService(postgres.NewWebhookRepository(pool), postgres.NewComprobanteQuery(pool))
 	notificacionesSvc := notificaciones.NewService(
 		postgres.NewEmailOutboxRepository(pool),
 		postgres.NewInvitacionRepository(pool),
@@ -183,6 +185,7 @@ func newHarness(t *testing.T) *harness {
 		Empresas:           empresas,
 		PlatformAdmins:     platformAdminsRepo,
 		Plataforma:         plataformaRepo,
+		Webhooks:           webhookSvc,
 		Notificaciones:     notificacionesSvc,
 		Uso:                redisadapter.NewUsoStore(redisClient),
 		Metrics:            postgres.NewMetricsRepository(pool),
@@ -205,6 +208,7 @@ func (h *harness) newProcesadorEnvio(mode sunat.Mode) *factapp.ProcesadorEnvio {
 		Resumenes:    postgres.NewResumenRepository(h.pool),
 		Storage:      h.storage,
 		Sunat:        sunat.NewFake(mode),
+		Webhooks:     webhooks.NewService(postgres.NewWebhookRepository(h.pool), postgres.NewComprobanteQuery(h.pool)),
 		BatchSize:    10,
 		MaxIntentos:  5,
 		BackoffBase:  time.Second,
