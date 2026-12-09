@@ -109,6 +109,11 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 			return api.authz(scope, roles, handler)
 		}
 	}
+	apiKeyOnly := func(scope string) func(http.HandlerFunc) http.Handler {
+		return func(handler http.HandlerFunc) http.Handler {
+			return api.authzKeyOnly(scope, handler)
+		}
+	}
 
 	mux.Handle("POST /api/v1/auth/logout", session(todos...)(api.logout))
 	mux.Handle("GET /api/v1/auth/me", session(todos...)(api.me))
@@ -117,6 +122,10 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 
 	mux.Handle("POST /api/v1/comprobantes",
 		apiOrSession(platformauth.ScopeComprobantesWrite, tenant...)(api.emitirComprobante))
+	// Líneas libres: solo integraciones, sin producto ni stock. La UI de caja
+	// sigue emitiendo contra el catálogo.
+	mux.Handle("POST /api/v1/comprobantes/libre",
+		apiKeyOnly(platformauth.ScopeComprobantesWrite)(api.emitirComprobanteLibre))
 	mux.Handle("GET /api/v1/comprobantes/{id}",
 		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.obtenerComprobante))
 	mux.Handle("GET /api/v1/comprobantes/{id}/pdf",

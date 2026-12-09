@@ -136,3 +136,53 @@ func TestAPIKey_RateLimitPorMinuto(t *testing.T) {
 	res = h.requestWithHeaders(t, http.MethodGet, "/api/v1/productos", "", nil, headers)
 	requireStatus(t, res, http.StatusTooManyRequests)
 }
+
+func TestAPIKey_LineaLibre(t *testing.T) {
+	h := newHarness(t)
+	seed := h.SeedEmisionReady(t)
+	key := h.SeedAPIKey(t, seed.EmpresaID,
+		[]string{platformauth.ScopeComprobantesWrite, platformauth.ScopeComprobantesRead}, 60, 1000)
+
+	body := map[string]any{
+		"tipo":  "boleta",
+		"serie": "B001",
+		"cliente": map[string]any{
+			"tipo_doc": "DNI", "numero": "12345678", "razon_social": "Juan Perez",
+		},
+		"lineas": []map[string]any{{
+			"descripcion": "Curso online", "unidad": "NIU", "cantidad": 1,
+			"precio_unitario": "118.00", "afectacion": "gravado",
+		}},
+	}
+	headers := map[string]string{"X-API-Key": key, "Idempotency-Key": "libre-1"}
+
+	res := h.requestWithHeaders(t, http.MethodPost, "/api/v1/comprobantes/libre", "", body, headers)
+	requireStatus(t, res, http.StatusCreated)
+	var creado struct {
+		ID     string `json:"id"`
+		Total  string `json:"total"`
+		Lineas []struct {
+			ProductoID  string `json:"producto_id"`
+			Descripcion string `json:"descripcion"`
+		} `json:"lineas"`
+	}
+	decodeResponse(t, res, &creado)
+	if len(creado.Lineas) != 1 || creado.Lineas[0].ProductoID != "" || creado.Lineas[0].Descripcion != "Curso online" {
+		t.Fatalf("lineas=%+v", creado.Lineas)
+	}
+
+	// Reintento con la misma Idempotency-Key: no duplica.
+	res = h.requestWithHeaders(t, http.MethodPost, "/api/v1/comprobantes/libre", "", body, headers)
+	requireStatus(t, res, http.StatusOK)
+	var repetido struct {
+		ID string `json:"id"`
+	}
+	decodeResponse(t, res, &repetido)
+	if repetido.ID != creado.ID {
+		t.Fatalf("id=%q want %q", repetido.ID, creado.ID)
+	}
+
+	// La sesión humana no puede usar el endpoint de líneas libres.
+	res = h.request(t, http.MethodPost, "/api/v1/comprobantes/libre", seed.Token, body)
+	requireStatus(t, res, http.StatusUnauthorized)
+}
