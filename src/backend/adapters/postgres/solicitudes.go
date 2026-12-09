@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -162,24 +161,6 @@ func (r *SolicitudRepository) Provisionar(ctx context.Context, p plataformadomai
 		); err != nil {
 			return mapGestionError("provisionar series", err)
 		}
-	}
-
-	scopes := p.Scopes
-	if scopes == nil {
-		scopes = []string{}
-	}
-	scopesJSON, err := json.Marshal(scopes)
-	if err != nil {
-		return fmt.Errorf("serializar scopes: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO api_keys
-			(id, empresa_id, nombre, key_hash, key_prefix, scopes, rate_limit_per_min, daily_request_limit, activo)
-		VALUES ($1, $2, 'portal', $3, $4, $5, $6, $7, true)`,
-		p.APIKeyID, p.EmpresaID, p.APIKeyHash, p.APIKeyPrefix,
-		scopesJSON, p.RateLimitPerMin, p.DailyRequestLimit,
-	); err != nil {
-		return mapGestionError("provisionar api key", err)
 	}
 
 	if _, err := tx.Exec(ctx, `

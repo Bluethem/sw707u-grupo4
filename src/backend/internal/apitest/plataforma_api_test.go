@@ -1,6 +1,7 @@
 package apitest
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -64,8 +65,18 @@ func TestAPI_Plataforma_SolicitudAprobadaCreaTenant(t *testing.T) {
 	requireStatus(t, res, http.StatusOK)
 	var creds plataformadomain.Credenciales
 	decodeResponse(t, res, &creds)
-	if creds.AdminEmail != email || creds.AdminPassword == "" || creds.APIKey == "" || creds.RUC != ruc {
+	if creds.AdminEmail != email || creds.AdminPassword == "" || creds.RUC != ruc {
 		t.Fatalf("credenciales=%+v", creds)
+	}
+
+	// La aprobación no crea API keys: las crea el desarrollador del tenant.
+	var keys int
+	if err := h.pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM api_keys WHERE empresa_id = $1`, creds.EmpresaID).Scan(&keys); err != nil {
+		t.Fatalf("contar api keys: %v", err)
+	}
+	if keys != 0 {
+		t.Fatalf("api_keys=%d want 0", keys)
 	}
 
 	// El admin provisionado puede iniciar sesión y ver su propia empresa.
@@ -85,6 +96,50 @@ func TestAPI_Plataforma_SolicitudAprobadaCreaTenant(t *testing.T) {
 	if me.Rol != "administrador" || me.Empresa.RUC != ruc {
 		t.Fatalf("me=%+v", me)
 	}
+
+	// El admin no gestiona keys ni consumo.
+	for _, ruta := range []string{"/api/v1/api-keys", "/api/v1/developers/usage"} {
+		res = h.request(t, http.MethodGet, ruta, token, nil)
+		requireStatus(t, res, http.StatusForbidden)
+	}
+
+	// El admin crea un developer, y el developer crea la API key.
+	devEmail := fmt.Sprintf("dev-%d@empresa.test", time.Now().UnixNano())
+	res = h.request(t, http.MethodPost, "/api/v1/usuarios", token, map[string]any{
+		"email": devEmail, "password": "Dev12345!", "nombre": "Dev Tenant", "rol": "desarrollador",
+	})
+	requireStatus(t, res, http.StatusCreated)
+
+	devToken, status := h.login(t, devEmail, "Dev12345!")
+	if status != http.StatusOK {
+		t.Fatalf("login del developer: %d", status)
+	}
+	res = h.requestWithHeaders(t, http.MethodPost, "/api/v1/api-keys", devToken, map[string]any{
+		"nombre": "ecommerce", "scopes": []string{"catalogo:read"},
+		"rate_limit_per_min": 60, "daily_request_limit": 1000,
+	}, nil)
+	requireStatus(t, res, http.StatusCreated)
+	var creada struct {
+		Key string `json:"key"`
+	}
+	decodeResponse(t, res, &creada)
+	if creada.Key == "" {
+		t.Fatal("la key creada no se devolvió")
+	}
+
+	res = h.request(t, http.MethodGet, "/api/v1/api-keys", devToken, nil)
+	requireStatus(t, res, http.StatusOK)
+	var lista []struct {
+		CreadoPorEmail string `json:"creado_por_email"`
+	}
+	decodeResponse(t, res, &lista)
+	if len(lista) != 1 || lista[0].CreadoPorEmail != devEmail {
+		t.Fatalf("lista=%+v", lista)
+	}
+
+	res = h.requestWithHeaders(t, http.MethodGet, "/api/v1/productos", "", nil,
+		map[string]string{"X-API-Key": creada.Key})
+	requireStatus(t, res, http.StatusOK)
 
 	// Aprobar dos veces no duplica el tenant.
 	res = h.request(t, http.MethodPost,

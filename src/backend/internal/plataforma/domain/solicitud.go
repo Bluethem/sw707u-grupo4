@@ -80,12 +80,6 @@ type ProvisionarParams struct {
 	AdminEmail        string
 	AdminNombre       string
 	AdminPasswordHash string
-	APIKeyID          string
-	APIKeyHash        string
-	APIKeyPrefix      string
-	Scopes            []string
-	RateLimitPerMin   int
-	DailyRequestLimit int
 	RevisadoPor       string
 	Ahora             time.Time
 }
@@ -96,6 +90,4 @@ type Credenciales struct {
 	RazonSocial   string `json:"razon_social"`
 	AdminEmail    string `json:"admin_email"`
 	AdminPassword string `json:"admin_password"`
-	APIKey        string `json:"api_key"`
-	APIKeyID      string `json:"api_key_id"`
 }

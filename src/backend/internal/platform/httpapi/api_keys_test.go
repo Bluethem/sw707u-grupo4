@@ -321,6 +321,9 @@ func TestCrearAPIKey(t *testing.T) {
 	if store.creado.DailyRequestLimit != 500 || len(store.creado.Scopes) != 2 {
 		t.Fatalf("creado=%+v", store.creado)
 	}
+	if store.creado.CreadoPor == nil || *store.creado.CreadoPor != "u1" {
+		t.Fatalf("creado_por=%v want u1", store.creado.CreadoPor)
+	}
 	if !strings.HasPrefix(store.creado.KeyPrefix, "ff_") {
 		t.Fatalf("prefix=%q", store.creado.KeyPrefix)
 	}

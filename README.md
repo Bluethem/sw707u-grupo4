@@ -80,7 +80,7 @@ docker compose -f docker-compose.yml -f docker-compose.sunat-sim.yml up --build
 El alta de una empresa externa se hace por solicitud y aprobación:
 
 1. La empresa entra a `http://localhost:3000/solicitar-acceso` y registra su RUC, razón social y responsable.
-2. Un `superadmin` aprueba en `/plataforma/solicitudes`. Al aprobar se crean la empresa, su administrador, las series `B001`/`F001` y una API key; las credenciales se muestran una sola vez.
+2. Un `superadmin` aprueba en `/plataforma/solicitudes`. Al aprobar se crean la empresa, su administrador y las series `B001`/`F001`; la contraseña temporal se muestra una sola vez. La API key la crea después el usuario `desarrollador` del tenant.
 
 Para crear el primer superadmin:
 

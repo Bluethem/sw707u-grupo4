@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -37,19 +36,13 @@ func TestSolicitudRepository_ProvisionarYRechazar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}
-	key, keyHash, err := platformauth.GenerateAPIKey()
-	if err != nil {
-		t.Fatalf("generar key: %v", err)
-	}
 	empresaID := uuid.NewString()
 	params := plataformadomain.ProvisionarParams{
 		SolicitudID: solicitud.ID, EmpresaID: empresaID, RUC: solicitud.RUC,
 		RazonSocial: solicitud.RazonSocial, DomicilioFiscal: "Lima", Regimen: "general",
 		AdminID: uuid.NewString(), AdminEmail: solicitud.AdminEmail, AdminNombre: solicitud.AdminNombre,
 		AdminPasswordHash: passwordHash,
-		APIKeyID:          uuid.NewString(), APIKeyHash: keyHash, APIKeyPrefix: key[:8],
-		Scopes: platformauth.ScopesNegocio(), RateLimitPerMin: 60, DailyRequestLimit: 1000,
-		RevisadoPor: "super-1", Ahora: time.Now().UTC(),
+		RevisadoPor:       "super-1", Ahora: time.Now().UTC(),
 	}
 	if err := repo.Provisionar(ctx, params); err != nil {
 		t.Fatalf("Provisionar: %v", err)
@@ -85,12 +78,12 @@ func TestSolicitudRepository_ProvisionarYRechazar(t *testing.T) {
 	if series != 2 {
 		t.Fatalf("series=%d want 2", series)
 	}
-	var scopes string
-	if err := pool.QueryRow(ctx, `SELECT scopes::text FROM api_keys WHERE empresa_id = $1`, empresaID).Scan(&scopes); err != nil {
-		t.Fatalf("api key no creada: %v", err)
+	var keys int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM api_keys WHERE empresa_id = $1`, empresaID).Scan(&keys); err != nil {
+		t.Fatalf("contar api keys: %v", err)
 	}
-	if !strings.Contains(scopes, "comprobantes:write") {
-		t.Fatalf("scopes=%s", scopes)
+	if keys != 0 {
+		t.Fatalf("api_keys=%d want 0 (la aprobación no crea keys)", keys)
 	}
 
 	// Reprovisionar la misma solicitud no debe duplicar nada.

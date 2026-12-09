@@ -62,6 +62,7 @@ func (a *API) crearAPIKey(w http.ResponseWriter, r *http.Request) {
 		input.DailyRequestLimit = 1000
 	}
 	current, _ := platformauth.UserFromContext(r.Context())
+	actorID := current.ID
 	created, err := a.apiKeys.Crear(r.Context(), platformauth.APIKeyInfo{
 		ID:                uuid.NewString(),
 		EmpresaID:         current.EmpresaID,
@@ -71,6 +72,7 @@ func (a *API) crearAPIKey(w http.ResponseWriter, r *http.Request) {
 		RateLimitPerMin:   input.RateLimitPerMin,
 		DailyRequestLimit: input.DailyRequestLimit,
 		Activo:            true,
+		CreadoPor:         &actorID,
 	}, hash)
 	if err != nil {
 		writeDomainError(w, err)

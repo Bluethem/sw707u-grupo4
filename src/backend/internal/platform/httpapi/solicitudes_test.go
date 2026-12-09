@@ -106,8 +106,11 @@ func TestAprobarSolicitudAcceso(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s want 200", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), `"api_key":"ff_`) || !strings.Contains(rec.Body.String(), `"admin_password"`) {
+	if !strings.Contains(rec.Body.String(), `"admin_password"`) {
 		t.Fatalf("body=%s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), `"api_key"`) {
+		t.Fatalf("la aprobación no debe devolver api_key: %s", rec.Body.String())
 	}
 	if repo.provisto == nil || repo.provisto.RevisadoPor != "u1" {
 		t.Fatalf("provisto=%+v", repo.provisto)

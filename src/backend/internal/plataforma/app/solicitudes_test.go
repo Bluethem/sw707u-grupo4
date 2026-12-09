@@ -96,20 +96,14 @@ func TestService_AprobarGeneraCredencialesYProvisiona(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Aprobar: %v", err)
 	}
-	if creds.AdminPassword != "Temporal123!" || creds.APIKey == "" || creds.APIKeyID != "id-fijo" {
+	if creds.AdminPassword != "Temporal123!" || creds.AdminEmail != "ana@ecommerce.test" {
 		t.Fatalf("credenciales=%+v", creds)
 	}
 	if !platformauth.CheckPassword(repo.provisto.AdminPasswordHash, "Temporal123!") {
 		t.Fatal("el hash del password no corresponde")
 	}
-	if repo.provisto.APIKeyHash != platformauth.HashAPIKey(creds.APIKey) {
-		t.Fatal("el hash de la key no corresponde")
-	}
 	if repo.provisto.RUC != "20100070970" || repo.provisto.RevisadoPor != "super-1" {
 		t.Fatalf("params=%+v", repo.provisto)
-	}
-	if len(repo.provisto.Scopes) == 0 || repo.provisto.RateLimitPerMin <= 0 || repo.provisto.DailyRequestLimit <= 0 {
-		t.Fatalf("scopes/limites=%+v", repo.provisto)
 	}
 }
 

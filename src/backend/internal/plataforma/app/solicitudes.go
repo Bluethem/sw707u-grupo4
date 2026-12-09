@@ -23,18 +23,14 @@ type Repo interface {
 }
 
 type Service struct {
-	Repo              Repo
-	Scopes            []string
-	RateLimitPerMin   int
-	DailyRequestLimit int
-	NewID             func() string
-	NewPassword       func() (string, error)
+	Repo        Repo
+	NewID       func() string
+	NewPassword func() (string, error)
 }
 
 func NewService(repo Repo) *Service {
 	return &Service{
-		Repo: repo, Scopes: platformauth.ScopesNegocio(),
-		RateLimitPerMin: 60, DailyRequestLimit: 1000,
+		Repo:        repo,
 		NewID:       uuid.NewString,
 		NewPassword: func() (string, error) { return platformauth.GenerateTemporaryPassword(12) },
 	}
@@ -95,13 +91,8 @@ func (s *Service) Aprobar(ctx context.Context, id, actor string) (plataformadoma
 	if err != nil {
 		return plataformadomain.Credenciales{}, fmt.Errorf("hashear password: %w", err)
 	}
-	key, keyHash, err := platformauth.GenerateAPIKey()
-	if err != nil {
-		return plataformadomain.Credenciales{}, err
-	}
 	empresaID := s.newID()
 	adminID := s.newID()
-	keyID := s.newID()
 
 	params := plataformadomain.ProvisionarParams{
 		SolicitudID:       solicitud.ID,
@@ -114,12 +105,6 @@ func (s *Service) Aprobar(ctx context.Context, id, actor string) (plataformadoma
 		AdminEmail:        solicitud.AdminEmail,
 		AdminNombre:       solicitud.AdminNombre,
 		AdminPasswordHash: passwordHash,
-		APIKeyID:          keyID,
-		APIKeyHash:        keyHash,
-		APIKeyPrefix:      key[:8],
-		Scopes:            s.Scopes,
-		RateLimitPerMin:   valueOr(s.RateLimitPerMin, 60),
-		DailyRequestLimit: valueOr(s.DailyRequestLimit, 1000),
 		RevisadoPor:       actor,
 		Ahora:             time.Now().UTC(),
 	}
@@ -132,8 +117,6 @@ func (s *Service) Aprobar(ctx context.Context, id, actor string) (plataformadoma
 		RazonSocial:   solicitud.RazonSocial,
 		AdminEmail:    solicitud.AdminEmail,
 		AdminPassword: password,
-		APIKey:        key,
-		APIKeyID:      keyID,
 	}, nil
 }
 
@@ -164,11 +147,4 @@ func parseEstado(estado string) (plataformadomain.EstadoSolicitud, error) {
 	default:
 		return "", fmt.Errorf("%w: estado de solicitud invalido: %s", gestiondomain.ErrInvalido, estado)
 	}
-}
-
-func valueOr(valor, fallback int) int {
-	if valor > 0 {
-		return valor
-	}
-	return fallback
 }

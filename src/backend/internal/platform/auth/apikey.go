@@ -84,6 +84,8 @@ type APIKeyInfo struct {
 	RateLimitPerMin   int        `json:"rate_limit_per_min"`
 	DailyRequestLimit int        `json:"daily_request_limit"`
 	Activo            bool       `json:"activo"`
+	CreadoPor         *string    `json:"creado_por,omitempty"`
+	CreadoPorEmail    string     `json:"creado_por_email,omitempty"`
 	CreadoEn          time.Time  `json:"creado_en"`
 	UltimoUsoEn       *time.Time `json:"ultimo_uso_en,omitempty"`
 }

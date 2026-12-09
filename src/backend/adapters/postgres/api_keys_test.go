@@ -21,12 +21,21 @@ func TestAPIKeysRepository(t *testing.T) {
 	}
 
 	repo := NewAPIKeysRepository(pool)
+	usuarioID := uuid.NewString()
+	usuarioEmail := "dev-" + usuarioID + "@empresa.test"
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO usuarios (id, empresa_id, email, password_hash, nombre, rol, activo)
+		VALUES ($1, $2, $3, 'hash', 'Dev', 'desarrollador', true)`,
+		usuarioID, empresaID, usuarioEmail,
+	); err != nil {
+		t.Fatalf("insertar usuario: %v", err)
+	}
 	hash := platformauth.HashAPIKey("ff_secreta")
 	info := platformauth.APIKeyInfo{
 		ID: uuid.NewString(), EmpresaID: empresaID, Nombre: "tercero",
 		KeyPrefix: "ff_secre", RateLimitPerMin: 30, DailyRequestLimit: 500,
 		Scopes: []string{platformauth.ScopeComprobantesWrite, platformauth.ScopeCatalogoRead},
-		Activo: true,
+		Activo: true, CreadoPor: &usuarioID,
 	}
 
 	created, err := repo.Crear(ctx, info, hash)
@@ -49,6 +58,9 @@ func TestAPIKeysRepository(t *testing.T) {
 	}
 	if got.DailyRequestLimit != 500 || len(got.Scopes) != 2 {
 		t.Fatalf("scopes/limite no persistidos: %+v", got)
+	}
+	if got.CreadoPor == nil || *got.CreadoPor != usuarioID || got.CreadoPorEmail != usuarioEmail {
+		t.Fatalf("creado_por no persistido: %+v", got)
 	}
 	if got.UltimoUsoEn != nil {
 		t.Fatalf("UltimoUsoEn=%v want nil", got.UltimoUsoEn)

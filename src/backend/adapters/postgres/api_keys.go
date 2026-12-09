@@ -25,11 +25,11 @@ func (r *APIKeysRepository) Crear(ctx context.Context, info platformauth.APIKeyI
 		return platformauth.APIKeyInfo{}, fmt.Errorf("serializar scopes: %w", err)
 	}
 	err = r.pool.QueryRow(ctx, `
-		INSERT INTO api_keys (id, empresa_id, nombre, key_hash, key_prefix, scopes, rate_limit_per_min, daily_request_limit, activo)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO api_keys (id, empresa_id, nombre, key_hash, key_prefix, scopes, rate_limit_per_min, daily_request_limit, activo, creado_por)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		RETURNING creado_en`,
 		info.ID, info.EmpresaID, info.Nombre, keyHash, info.KeyPrefix,
-		scopes, info.RateLimitPerMin, info.DailyRequestLimit, info.Activo,
+		scopes, info.RateLimitPerMin, info.DailyRequestLimit, info.Activo, info.CreadoPor,
 	).Scan(&info.CreadoEn)
 	if err != nil {
 		return platformauth.APIKeyInfo{}, fmt.Errorf("crear api key: %w", err)
@@ -40,10 +40,12 @@ func (r *APIKeysRepository) Crear(ctx context.Context, info platformauth.APIKeyI
 
 func (r *APIKeysRepository) ObtenerPorHash(ctx context.Context, hash string) (*platformauth.APIKeyInfo, error) {
 	row := r.pool.QueryRow(ctx, `
-		SELECT id, empresa_id, nombre, key_prefix, scopes, rate_limit_per_min,
-		       daily_request_limit, activo, creado_en, ultimo_uso_en
-		FROM api_keys
-		WHERE key_hash = $1`, hash)
+		SELECT k.id, k.empresa_id, k.nombre, k.key_prefix, k.scopes, k.rate_limit_per_min,
+		       k.daily_request_limit, k.activo, k.creado_por, COALESCE(u.email, ''),
+		       k.creado_en, k.ultimo_uso_en
+		FROM api_keys k
+		LEFT JOIN usuarios u ON u.id = k.creado_por
+		WHERE k.key_hash = $1`, hash)
 	info, err := scanAPIKey(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -65,11 +67,13 @@ func (r *APIKeysRepository) MarcarUso(ctx context.Context, id string) error {
 
 func (r *APIKeysRepository) Listar(ctx context.Context, empresaID string) ([]platformauth.APIKeyInfo, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, empresa_id, nombre, key_prefix, scopes, rate_limit_per_min,
-		       daily_request_limit, activo, creado_en, ultimo_uso_en
-		FROM api_keys
-		WHERE empresa_id = $1
-		ORDER BY creado_en DESC`, empresaID)
+		SELECT k.id, k.empresa_id, k.nombre, k.key_prefix, k.scopes, k.rate_limit_per_min,
+		       k.daily_request_limit, k.activo, k.creado_por, COALESCE(u.email, ''),
+		       k.creado_en, k.ultimo_uso_en
+		FROM api_keys k
+		LEFT JOIN usuarios u ON u.id = k.creado_por
+		WHERE k.empresa_id = $1
+		ORDER BY k.creado_en DESC`, empresaID)
 	if err != nil {
 		return nil, fmt.Errorf("listar api keys: %w", err)
 	}
@@ -108,7 +112,7 @@ func scanAPIKey(row apiKeyScanner) (*platformauth.APIKeyInfo, error) {
 	if err := row.Scan(
 		&info.ID, &info.EmpresaID, &info.Nombre, &info.KeyPrefix, &rawScopes,
 		&info.RateLimitPerMin, &info.DailyRequestLimit, &info.Activo,
-		&info.CreadoEn, &info.UltimoUsoEn,
+		&info.CreadoPor, &info.CreadoPorEmail, &info.CreadoEn, &info.UltimoUsoEn,
 	); err != nil {
 		return nil, err
 	}
