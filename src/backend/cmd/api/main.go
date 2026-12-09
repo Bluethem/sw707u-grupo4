@@ -116,7 +116,9 @@ func run() error {
 	credencialesSvc := &factapp.CredencialesSunat{Repo: credsRepo, AllowProduction: cfg.SunatAllowProduction}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
+	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
+	plataformaRepo := postgres.NewPlataformaRepository(pool)
 
 	var notificacionesSvc *notificaciones.Service
 	if cfg.EmailEnabled {
@@ -172,15 +174,18 @@ func run() error {
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc, CORSOrigins: cfg.CORSOrigins,
-		Credenciales:    credencialesSvc,
-		APIKeys:         apiKeysRepo,
-		Solicitudes:     solicitudesSvc,
-		PlatformAdmins:  platformAdminsRepo,
-		Notificaciones:  notificacionesSvc,
-		Uso:             redisadapter.NewUsoStore(redisClient),
-		Metrics:         postgres.NewMetricsRepository(pool),
-		RateLimiter:     redisadapter.NewRedisLimiter(redisClient),
-		RateLimitPerMin: cfg.RateLimitPerMin, PublicRateLimitPerMin: cfg.PublicRateLimitPerMin,
+		Credenciales:       credencialesSvc,
+		APIKeys:            apiKeysRepo,
+		Solicitudes:        solicitudesSvc,
+		SolicitudesUsuario: solicitudesUsuarioRepo,
+		Empresas:           empresas,
+		PlatformAdmins:     platformAdminsRepo,
+		Plataforma:         plataformaRepo,
+		Notificaciones:     notificacionesSvc,
+		Uso:                redisadapter.NewUsoStore(redisClient),
+		Metrics:            postgres.NewMetricsRepository(pool),
+		RateLimiter:        redisadapter.NewRedisLimiter(redisClient),
+		RateLimitPerMin:    cfg.RateLimitPerMin, PublicRateLimitPerMin: cfg.PublicRateLimitPerMin,
 		LoginRateLimitPerMin: cfg.LoginRateLimitPerMin,
 	})
 

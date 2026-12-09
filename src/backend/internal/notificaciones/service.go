@@ -129,6 +129,44 @@ func (s *Service) NotificarRechazo(ctx context.Context, solicitud SolicitudNotif
 	})
 }
 
+type SolicitudDesarrolladorNotificacion struct {
+	ID            string
+	EmpresaNombre string
+	Nombre        string
+	Email         string
+}
+
+func (s *Service) NotificarSolicitudDesarrollador(
+	ctx context.Context, solicitud SolicitudDesarrolladorNotificacion, destinatarios []string,
+) error {
+	htmlBody, text := SolicitudDesarrolladorEmail(solicitud.EmpresaNombre, solicitud.Nombre, solicitud.Email)
+	for _, destino := range destinatarios {
+		destino = strings.TrimSpace(destino)
+		if destino == "" {
+			continue
+		}
+		if err := s.Outbox.Enqueue(ctx, Mensaje{
+			ID: s.newID(), To: destino, Subject: AsuntoSolicitudDesarrollador,
+			HTML: htmlBody, Text: text,
+			IdempotencyKey: "solicitud-desarrollador/" + solicitud.ID + "/" + destino,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) NotificarRechazoDesarrollador(
+	ctx context.Context, solicitud SolicitudDesarrolladorNotificacion, motivo string,
+) error {
+	htmlBody, text := RechazoDesarrolladorEmail(solicitud.EmpresaNombre, motivo)
+	return s.Outbox.Enqueue(ctx, Mensaje{
+		ID: s.newID(), To: solicitud.Email, Subject: AsuntoRechazoDesarrollador,
+		HTML: htmlBody, Text: text,
+		IdempotencyKey: "solicitud-desarrollador-rechazo/" + solicitud.ID,
+	})
+}
+
 func (s *Service) newID() string {
 	if s.NewID != nil {
 		return s.NewID()

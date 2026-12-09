@@ -49,6 +49,21 @@ func (r *EmpresaRepository) Obtener(ctx context.Context, empresaID string) (gest
 	return empresa, nil
 }
 
+func (r *EmpresaRepository) ObtenerPorRUC(ctx context.Context, ruc string) (gestiondomain.Empresa, error) {
+	var empresa gestiondomain.Empresa
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, ruc, razon_social, domicilio_fiscal, regimen, activa, creado_en
+		FROM empresas
+		WHERE ruc = $1`, ruc).Scan(
+		&empresa.ID, &empresa.RUC, &empresa.RazonSocial, &empresa.DomicilioFiscal,
+		&empresa.Regimen, &empresa.Activa, &empresa.CreadoEn,
+	)
+	if err != nil {
+		return gestiondomain.Empresa{}, mapGestionError("obtener empresa por ruc", err)
+	}
+	return empresa, nil
+}
+
 func (r *EmpresaRepository) Actualizar(ctx context.Context, empresa gestiondomain.Empresa) (gestiondomain.Empresa, error) {
 	err := r.pool.QueryRow(ctx, `
 		UPDATE empresas

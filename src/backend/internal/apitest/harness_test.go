@@ -165,7 +165,9 @@ func newHarness(t *testing.T) *harness {
 	reporteSvc := &factapp.Reportes{Store: reporteRepo}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
+	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
+	plataformaRepo := postgres.NewPlataformaRepository(pool)
 	notificacionesSvc := notificaciones.NewService(
 		postgres.NewEmailOutboxRepository(pool),
 		postgres.NewInvitacionRepository(pool),
@@ -175,13 +177,16 @@ func newHarness(t *testing.T) *harness {
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc,
-		APIKeys:        apiKeysRepo,
-		Solicitudes:    solicitudesSvc,
-		PlatformAdmins: platformAdminsRepo,
-		Notificaciones: notificacionesSvc,
-		Uso:            redisadapter.NewUsoStore(redisClient),
-		Metrics:        postgres.NewMetricsRepository(pool),
-		RateLimiter:    redisadapter.NewRedisLimiter(redisClient),
+		APIKeys:            apiKeysRepo,
+		Solicitudes:        solicitudesSvc,
+		SolicitudesUsuario: solicitudesUsuarioRepo,
+		Empresas:           empresas,
+		PlatformAdmins:     platformAdminsRepo,
+		Plataforma:         plataformaRepo,
+		Notificaciones:     notificacionesSvc,
+		Uso:                redisadapter.NewUsoStore(redisClient),
+		Metrics:            postgres.NewMetricsRepository(pool),
+		RateLimiter:        redisadapter.NewRedisLimiter(redisClient),
 		// Holgado: los tests de rate limit crean su propia key con límite 1.
 		RateLimitPerMin: 600,
 	}))

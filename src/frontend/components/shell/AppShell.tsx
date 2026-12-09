@@ -29,6 +29,7 @@ function seccionesPara(rol: RolUsuario | null): Seccion[] {
       { href: "/admin/clientes", label: "Clientes" },
       { href: "/admin/series", label: "Series" },
       { href: "/admin/usuarios", label: "Usuarios" },
+      { href: "/admin/solicitudes", label: "Solicitudes de equipo" },
       { href: "/admin/resumenes", label: "Resúmenes" },
       { href: "/admin/reportes", label: "Reportes" },
       { href: "/admin/empresa", label: "Empresa" },
@@ -52,7 +53,16 @@ function seccionesPara(rol: RolUsuario | null): Seccion[] {
     case "administrador":
       return [operacion, administracion];
     case "superadmin":
-      return [{ titulo: "Plataforma", items: [{ href: "/plataforma/solicitudes", label: "Solicitudes" }] }];
+      return [
+        {
+          titulo: "Plataforma",
+          items: [
+            { href: "/plataforma/solicitudes", label: "Solicitudes" },
+            { href: "/plataforma/empresas", label: "Empresas" },
+            { href: "/plataforma/usuarios", label: "Usuarios" },
+          ],
+        },
+      ];
     default:
       return [];
   }

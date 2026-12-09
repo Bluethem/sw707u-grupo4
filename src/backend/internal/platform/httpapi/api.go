@@ -51,7 +51,11 @@ type Dependencies struct {
 
 	Solicitudes *plataformaapp.Service
 
+	SolicitudesUsuario SolicitudUsuarioStore
+	Empresas           EmpresaFinder
+
 	PlatformAdmins PlatformAdminStore
+	Plataforma     PlataformaStore
 
 	Notificaciones *notificaciones.Service
 
@@ -65,23 +69,26 @@ type Dependencies struct {
 }
 
 type API struct {
-	gestion        *gestionapp.Service
-	usuarios       gestionapp.UsuarioRepository
-	sessions       SessionStore
-	emisor         *factapp.Emisor
-	query          ports.ComprobanteQuery
-	comprobantes   *factapp.Comprobantes
-	documentos     *factapp.Documentos
-	consulta       *factapp.Consulta
-	resumenes      *factapp.Resumenes
-	reportes       *factapp.Reportes
-	credenciales   *factapp.CredencialesSunat
-	apiKeys        APIKeysStore
-	solicitudes    *plataformaapp.Service
-	platformAdmins PlatformAdminStore
-	notificaciones *notificaciones.Service
-	uso            platformauth.UsoStore
-	metrics        MetricsStore
+	gestion            *gestionapp.Service
+	usuarios           gestionapp.UsuarioRepository
+	sessions           SessionStore
+	emisor             *factapp.Emisor
+	query              ports.ComprobanteQuery
+	comprobantes       *factapp.Comprobantes
+	documentos         *factapp.Documentos
+	consulta           *factapp.Consulta
+	resumenes          *factapp.Resumenes
+	reportes           *factapp.Reportes
+	credenciales       *factapp.CredencialesSunat
+	apiKeys            APIKeysStore
+	solicitudes        *plataformaapp.Service
+	solicitudesUsuario SolicitudUsuarioStore
+	empresas           EmpresaFinder
+	platformAdmins     PlatformAdminStore
+	plataforma         PlataformaStore
+	notificaciones     *notificaciones.Service
+	uso                platformauth.UsoStore
+	metrics            MetricsStore
 
 	rateLimiter           RateLimiter
 	rateLimitPerMin       int
@@ -95,13 +102,16 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		emisor: deps.Emisor, query: deps.Query, comprobantes: deps.Comprobantes,
 		documentos: deps.Documentos, consulta: deps.Consulta, resumenes: deps.Resumenes,
 		reportes: deps.Reportes, credenciales: deps.Credenciales,
-		apiKeys:        deps.APIKeys,
-		solicitudes:    deps.Solicitudes,
-		platformAdmins: deps.PlatformAdmins,
-		notificaciones: deps.Notificaciones,
-		uso:            deps.Uso,
-		metrics:        deps.Metrics,
-		rateLimiter:    deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
+		apiKeys:            deps.APIKeys,
+		solicitudes:        deps.Solicitudes,
+		solicitudesUsuario: deps.SolicitudesUsuario,
+		empresas:           deps.Empresas,
+		platformAdmins:     deps.PlatformAdmins,
+		plataforma:         deps.Plataforma,
+		notificaciones:     deps.Notificaciones,
+		uso:                deps.Uso,
+		metrics:            deps.Metrics,
+		rateLimiter:        deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
 		publicRateLimitPerMin: deps.PublicRateLimitPerMin, loginRateLimitPerMin: deps.LoginRateLimitPerMin,
 	}
 	mux := http.NewServeMux()
@@ -112,6 +122,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/xml", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarXMLPublico)))
 	mux.Handle("POST /api/v1/solicitudes-acceso",
 		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudAcceso)))
+	mux.Handle("POST /api/v1/solicitudes-desarrollador",
+		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudDesarrollador)))
 	mux.Handle("GET /api/v1/invitaciones/{token}",
 		api.limitByIP("invitacion", api.publicRateLimitPerMin, http.HandlerFunc(api.consultarInvitacion)))
 	mux.Handle("POST /api/v1/invitaciones/{token}",
@@ -208,6 +220,16 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/plataforma/solicitudes", session(superadmins...)(api.listarSolicitudesAcceso))
 	mux.Handle("POST /api/v1/plataforma/solicitudes/{id}/aprobar", session(superadmins...)(api.aprobarSolicitudAcceso))
 	mux.Handle("POST /api/v1/plataforma/solicitudes/{id}/rechazar", session(superadmins...)(api.rechazarSolicitudAcceso))
+	mux.Handle("GET /api/v1/plataforma/empresas", session(superadmins...)(api.listarEmpresasPlataforma))
+	mux.Handle("PATCH /api/v1/plataforma/empresas/{id}", session(superadmins...)(api.actualizarEmpresaPlataforma))
+	mux.Handle("GET /api/v1/plataforma/usuarios", session(superadmins...)(api.listarUsuariosPlataforma))
+	mux.Handle("PATCH /api/v1/plataforma/usuarios/{id}", session(superadmins...)(api.actualizarUsuarioPlataforma))
+	mux.Handle("POST /api/v1/plataforma/usuarios/{id}/reset-password", session(superadmins...)(api.resetPasswordUsuarioPlataforma))
+
+	// Solicitudes de desarrollador: las gestiona el admin del tenant.
+	mux.Handle("GET /api/v1/solicitudes-desarrollador", session(admins...)(api.listarSolicitudesDesarrollador))
+	mux.Handle("POST /api/v1/solicitudes-desarrollador/{id}/aprobar", session(admins...)(api.aprobarSolicitudDesarrollador))
+	mux.Handle("POST /api/v1/solicitudes-desarrollador/{id}/rechazar", session(admins...)(api.rechazarSolicitudDesarrollador))
 
 	mux.Handle("POST /api/v1/usuarios", session(admins...)(api.crearUsuario))
 	mux.Handle("GET /api/v1/usuarios", session(admins...)(api.listarUsuarios))

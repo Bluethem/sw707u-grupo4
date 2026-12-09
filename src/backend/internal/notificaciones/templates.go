@@ -6,9 +6,11 @@ import (
 )
 
 const (
-	AsuntoInvitacion = "Activa tu acceso a FlowFacture"
-	AsuntoSolicitud  = "Nueva solicitud de acceso a FlowFacture"
-	AsuntoRechazo    = "Solicitud de acceso rechazada"
+	AsuntoInvitacion             = "Activa tu acceso a FlowFacture"
+	AsuntoSolicitud              = "Nueva solicitud de acceso a FlowFacture"
+	AsuntoRechazo                = "Solicitud de acceso rechazada"
+	AsuntoSolicitudDesarrollador = "Solicitud de acceso como desarrollador"
+	AsuntoRechazoDesarrollador   = "Solicitud de desarrollador rechazada"
 )
 
 func InvitacionEmail(nombre, empresa, rol, url string, horas int) (htmlBody, text string) {
@@ -50,5 +52,30 @@ func RechazoEmail(razonSocial, motivo string) (htmlBody, text string) {
 <p><strong>Motivo:</strong> %s</p>
 <p>Puedes corregir los datos y volver a enviar la solicitud.</p>`, razonSocial, motivo)
 	text = fmt.Sprintf("La solicitud de acceso de %s no fue aprobada.\nMotivo: %s\n", razonSocial, motivo)
+	return htmlBody, text
+}
+
+func SolicitudDesarrolladorEmail(empresa, nombre, email string) (htmlBody, text string) {
+	empresa = html.EscapeString(empresa)
+	nombre = html.EscapeString(nombre)
+	email = html.EscapeString(email)
+	htmlBody = fmt.Sprintf(`<p>Nueva solicitud para unirse como desarrollador:</p>
+<ul>
+  <li><strong>Empresa:</strong> %s</li>
+  <li><strong>Nombre:</strong> %s</li>
+  <li><strong>Correo:</strong> %s</li>
+</ul>
+<p>Revísala en Administración → Solicitudes de equipo.</p>`, empresa, nombre, email)
+	text = fmt.Sprintf("Nueva solicitud de desarrollador\nEmpresa: %s\nNombre: %s\nCorreo: %s\n", empresa, nombre, email)
+	return htmlBody, text
+}
+
+func RechazoDesarrolladorEmail(empresa, motivo string) (htmlBody, text string) {
+	empresa = html.EscapeString(empresa)
+	motivo = html.EscapeString(motivo)
+	htmlBody = fmt.Sprintf(`<p>Hola,</p>
+<p>Tu solicitud para unirte como desarrollador a <strong>%s</strong> no fue aprobada.</p>
+<p><strong>Motivo:</strong> %s</p>`, empresa, motivo)
+	text = fmt.Sprintf("Tu solicitud para unirte como desarrollador a %s no fue aprobada.\nMotivo: %s\n", empresa, motivo)
 	return htmlBody, text
 }

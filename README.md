@@ -82,6 +82,18 @@ El alta de una empresa externa se hace por solicitud y aprobación:
 1. La empresa entra a `http://localhost:3000/solicitar-acceso` y registra su RUC, razón social y responsable.
 2. Un `superadmin` aprueba en `/plataforma/solicitudes`. Al aprobar se crean la empresa, su administrador y las series `B001`/`F001`; la contraseña temporal se muestra una sola vez. La API key la crea después el usuario `desarrollador` del tenant.
 
+### Desarrolladores y equipo
+
+- **Desarrollador interno**: el admin lo crea en `/admin/usuarios` con rol `desarrollador`; recibe invitación/contraseña temporal y gestiona API keys.
+- **Desarrollador externo**: entra a `/solicitar-acceso` → pestaña “Soy desarrollador”, indica el RUC de la empresa y su correo. El **admin del tenant** aprueba en `/admin/solicitudes`. Al aprobar se crea el usuario y se muestra su contraseña temporal una vez.
+- **Cajero**: el admin lo crea en `/admin/usuarios` con rol `cajero`. Solo accede a Caja, Comprobantes y Mi cuenta.
+
+### Plataforma (superadmin)
+
+- `/plataforma/solicitudes`: aprobar/rechazar empresas.
+- `/plataforma/empresas`: listar tenants, ver conteos de usuarios/comprobantes, activar/desactivar (al desactivar se cierran sus sesiones).
+- `/plataforma/usuarios`: listar usuarios de todos los tenants, activar/desactivar y resetear contraseña. No expone productos, comprobantes ni API keys.
+
 Para crear el primer superadmin:
 
 ```bash

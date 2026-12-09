@@ -6,40 +6,74 @@ import { Button, Card, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { rucValido } from "@/lib/empresa";
 
+type Modo = "empresa" | "desarrollador";
+
 const ayuda: React.CSSProperties = { margin: 0, fontSize: "13px", color: "var(--color-warm-gray)" };
 
+const tabBase: React.CSSProperties = {
+  flex: 1,
+  padding: "8px 12px",
+  borderRadius: "var(--radius-buttons)",
+  border: "1px solid var(--color-stone-border)",
+  background: "var(--color-pure-white)",
+  color: "var(--color-warm-gray)",
+  cursor: "pointer",
+  fontSize: "var(--text-body)",
+};
+
 export default function SolicitarAccesoPage() {
-  const [ruc, setRuc] = useState("");
+  const [modo, setModo] = useState<Modo>("empresa");
+
+  const [empresaRuc, setEmpresaRuc] = useState("");
+  const [empresaRazon, setEmpresaRazon] = useState("");
+  const [empresaAdmin, setEmpresaAdmin] = useState("");
+  const [empresaEmail, setEmpresaEmail] = useState("");
+
+  const [devRuc, setDevRuc] = useState("");
+  const [devNombre, setDevNombre] = useState("");
+  const [devEmail, setDevEmail] = useState("");
+
   const [rucError, setRucError] = useState<string | undefined>();
-  const [razonSocial, setRazonSocial] = useState("");
-  const [adminNombre, setAdminNombre] = useState("");
-  const [adminEmail, setAdminEmail] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [enviando, setEnviando] = useState(false);
   const [enviada, setEnviada] = useState(false);
 
+  function cambiarModo(nuevo: Modo) {
+    setModo(nuevo);
+    setError(undefined);
+    setRucError(undefined);
+    setEnviada(false);
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(undefined);
-
-    const rucLimpio = ruc.replace(/\D/g, "");
-    if (!rucValido(rucLimpio)) {
+    const ruc = (modo === "empresa" ? empresaRuc : devRuc).replace(/\D/g, "");
+    if (!rucValido(ruc)) {
       setRucError("RUC inválido: deben ser 11 dígitos y el dígito verificador debe coincidir.");
       return;
     }
     setRucError(undefined);
     setEnviando(true);
     try {
-      await apiFetch("/api/v1/solicitudes-acceso", {
-        method: "POST",
-        token: null,
-        body: {
-          ruc: rucLimpio,
-          razon_social: razonSocial.trim(),
-          admin_nombre: adminNombre.trim(),
-          admin_email: adminEmail.trim(),
-        },
-      });
+      if (modo === "empresa") {
+        await apiFetch("/api/v1/solicitudes-acceso", {
+          method: "POST",
+          token: null,
+          body: {
+            ruc,
+            razon_social: empresaRazon.trim(),
+            admin_nombre: empresaAdmin.trim(),
+            admin_email: empresaEmail.trim(),
+          },
+        });
+      } else {
+        await apiFetch("/api/v1/solicitudes-desarrollador", {
+          method: "POST",
+          token: null,
+          body: { ruc, nombre: devNombre.trim(), email: devEmail.trim() },
+        });
+      }
       setEnviada(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo enviar la solicitud");
@@ -74,15 +108,44 @@ export default function SolicitarAccesoPage() {
         >
           Solicita acceso a la <span className="highlight-span">API</span>
         </h1>
-        <p style={{ ...ayuda, marginTop: "var(--spacing-8)", marginBottom: "var(--spacing-24)" }}>
-          Emite boletas y facturas a SUNAT con el RUC y las credenciales de tu empresa. Revisaremos la solicitud y
-          te entregaremos el acceso del administrador. El responsable técnico crea la API key desde el portal.
+
+        <div style={{ display: "flex", gap: "var(--spacing-8)", margin: "var(--spacing-16) 0" }}>
+          <button
+            type="button"
+            onClick={() => cambiarModo("empresa")}
+            style={
+              modo === "empresa"
+                ? { ...tabBase, background: "var(--color-sky-wash)", color: "var(--color-ink-black)", fontWeight: "var(--font-weight-medium)" }
+                : tabBase
+            }
+          >
+            Registrar mi empresa
+          </button>
+          <button
+            type="button"
+            onClick={() => cambiarModo("desarrollador")}
+            style={
+              modo === "desarrollador"
+                ? { ...tabBase, background: "var(--color-sky-wash)", color: "var(--color-ink-black)", fontWeight: "var(--font-weight-medium)" }
+                : tabBase
+            }
+          >
+            Soy desarrollador
+          </button>
+        </div>
+
+        <p style={{ ...ayuda, marginBottom: "var(--spacing-24)" }}>
+          {modo === "empresa"
+            ? "Emite boletas y facturas a SUNAT con el RUC y las credenciales de tu empresa. Revisaremos la solicitud y te entregaremos el acceso del administrador."
+            : "Si quieres administrar las API keys de una empresa que ya usa FlowFacture, envía la solicitud y su administrador la aprobará."}
         </p>
 
         {enviada ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-16)" }}>
             <p role="status" style={{ margin: 0 }}>
-              Solicitud recibida. Revisaremos los datos y te contactaremos al correo indicado.
+              {modo === "empresa"
+                ? "Solicitud recibida. Revisaremos los datos y te contactaremos al correo indicado."
+                : "Solicitud enviada. El administrador de la empresa revisará tu acceso."}
             </p>
             <Link href="/login" style={{ color: "var(--color-cyan-edge)", fontSize: "var(--text-body)" }}>
               Volver al inicio de sesión
@@ -94,38 +157,50 @@ export default function SolicitarAccesoPage() {
               label="RUC de la empresa"
               inputMode="numeric"
               maxLength={11}
-              value={ruc}
+              value={modo === "empresa" ? empresaRuc : devRuc}
               error={rucError}
               onChange={(e) => {
-                setRuc(e.target.value.replace(/\D/g, ""));
+                const value = e.target.value.replace(/\D/g, "");
+                if (modo === "empresa") setEmpresaRuc(value);
+                else setDevRuc(value);
                 setRucError(undefined);
               }}
               required
             />
             <p style={ayuda}>11 dígitos, sin guiones. Ejemplo: 20100070970.</p>
-            <Input
-              label="Razón social"
-              value={razonSocial}
-              onChange={(e) => setRazonSocial(e.target.value)}
-              required
-            />
-            <Input
-              label="Responsable"
-              value={adminNombre}
-              onChange={(e) => setAdminNombre(e.target.value)}
-              required
-            />
-            <Input
-              label="Correo del responsable"
-              type="email"
-              value={adminEmail}
-              onChange={(e) => setAdminEmail(e.target.value)}
-              required
-            />
-            <p style={ayuda}>
-              La cuenta de administrador se crea al aprobar la solicitud; te mostraremos la contraseña temporal una
-              sola vez. Después, el administrador crea un usuario desarrollador para generar la API key.
-            </p>
+
+            {modo === "empresa" ? (
+              <>
+                <Input label="Razón social" value={empresaRazon} onChange={(e) => setEmpresaRazon(e.target.value)} required />
+                <Input label="Responsable" value={empresaAdmin} onChange={(e) => setEmpresaAdmin(e.target.value)} required />
+                <Input
+                  label="Correo del responsable"
+                  type="email"
+                  value={empresaEmail}
+                  onChange={(e) => setEmpresaEmail(e.target.value)}
+                  required
+                />
+                <p style={ayuda}>
+                  La cuenta de administrador se crea al aprobar la solicitud. Después, el administrador crea un usuario
+                  desarrollador para generar la API key.
+                </p>
+              </>
+            ) : (
+              <>
+                <Input label="Nombre del desarrollador" value={devNombre} onChange={(e) => setDevNombre(e.target.value)} required />
+                <Input
+                  label="Correo del desarrollador"
+                  type="email"
+                  value={devEmail}
+                  onChange={(e) => setDevEmail(e.target.value)}
+                  required
+                />
+                <p style={ayuda}>
+                  El administrador de la empresa recibe la solicitud y decide si te da acceso como desarrollador.
+                </p>
+              </>
+            )}
+
             {error ? (
               <p role="alert" style={{ margin: 0, color: "var(--color-error-text)" }}>
                 {error}
