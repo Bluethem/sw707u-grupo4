@@ -13,6 +13,7 @@ import (
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
 	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
 	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
@@ -22,6 +23,7 @@ import (
 type PlatformAdminStore interface {
 	ObtenerPorEmail(ctx context.Context, email string) (*plataformadomain.Admin, error)
 	ObtenerPorID(ctx context.Context, id string) (*plataformadomain.Admin, error)
+	ListarActivos(ctx context.Context) ([]plataformadomain.Admin, error)
 	Actualizar(ctx context.Context, admin plataformadomain.Admin) error
 }
 
@@ -51,6 +53,8 @@ type Dependencies struct {
 
 	PlatformAdmins PlatformAdminStore
 
+	Notificaciones *notificaciones.Service
+
 	Uso     platformauth.UsoStore
 	Metrics MetricsStore
 
@@ -75,6 +79,7 @@ type API struct {
 	apiKeys        APIKeysStore
 	solicitudes    *plataformaapp.Service
 	platformAdmins PlatformAdminStore
+	notificaciones *notificaciones.Service
 	uso            platformauth.UsoStore
 	metrics        MetricsStore
 
@@ -93,6 +98,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		apiKeys:        deps.APIKeys,
 		solicitudes:    deps.Solicitudes,
 		platformAdmins: deps.PlatformAdmins,
+		notificaciones: deps.Notificaciones,
 		uso:            deps.Uso,
 		metrics:        deps.Metrics,
 		rateLimiter:    deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
@@ -106,6 +112,10 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/xml", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarXMLPublico)))
 	mux.Handle("POST /api/v1/solicitudes-acceso",
 		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudAcceso)))
+	mux.Handle("GET /api/v1/invitaciones/{token}",
+		api.limitByIP("invitacion", api.publicRateLimitPerMin, http.HandlerFunc(api.consultarInvitacion)))
+	mux.Handle("POST /api/v1/invitaciones/{token}",
+		api.limitByIP("invitacion", api.publicRateLimitPerMin, http.HandlerFunc(api.aceptarInvitacion)))
 
 	todos := []string{
 		platformauth.RolAdministrador, platformauth.RolCajero,

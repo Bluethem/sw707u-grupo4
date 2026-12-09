@@ -117,6 +117,8 @@ func (s *Service) Aprobar(ctx context.Context, id, actor string) (plataformadoma
 		RazonSocial:   solicitud.RazonSocial,
 		AdminEmail:    solicitud.AdminEmail,
 		AdminPassword: password,
+		AdminID:       adminID,
+		AdminNombre:   solicitud.AdminNombre,
 	}, nil
 }
 

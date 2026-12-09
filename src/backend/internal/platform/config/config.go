@@ -50,6 +50,13 @@ type Config struct {
 	PublicRateLimitPerMin int
 	LoginRateLimitPerMin  int
 
+	EmailEnabled     bool
+	ResendAPIKey     string
+	EmailFrom        string
+	EmailReplyTo     string
+	EmailMaxIntentos int
+	EmailBackoffBase time.Duration
+
 	SecretsMasterKey string
 }
 
@@ -130,6 +137,19 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("LOGIN_RATE_LIMIT_PER_MIN: %w", err)
 	}
 
+	emailEnabled, err := strconv.ParseBool(getenv("EMAIL_ENABLED", "false"))
+	if err != nil {
+		return Config{}, fmt.Errorf("EMAIL_ENABLED: %w", err)
+	}
+	emailMaxIntentos, err := strconv.Atoi(getenv("EMAIL_MAX_INTENTOS", "5"))
+	if err != nil {
+		return Config{}, fmt.Errorf("EMAIL_MAX_INTENTOS: %w", err)
+	}
+	emailBackoff, err := time.ParseDuration(getenv("EMAIL_BACKOFF_BASE", "1m"))
+	if err != nil {
+		return Config{}, fmt.Errorf("EMAIL_BACKOFF_BASE: %w", err)
+	}
+
 	cfg := Config{
 		HTTPAddr:              httpAddr,
 		DatabaseURL:           os.Getenv("DATABASE_URL"),
@@ -160,10 +180,19 @@ func Load() (Config, error) {
 		RateLimitPerMin:       rateLimit,
 		PublicRateLimitPerMin: publicRateLimit,
 		LoginRateLimitPerMin:  loginRateLimit,
+		EmailEnabled:          emailEnabled,
+		ResendAPIKey:          strings.TrimSpace(os.Getenv("RESEND_API_KEY")),
+		EmailFrom:             strings.TrimSpace(os.Getenv("EMAIL_FROM")),
+		EmailReplyTo:          strings.TrimSpace(os.Getenv("EMAIL_REPLY_TO")),
+		EmailMaxIntentos:      emailMaxIntentos,
+		EmailBackoffBase:      emailBackoff,
 		SecretsMasterKey:      strings.TrimSpace(os.Getenv("SECRETS_MASTER_KEY")),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
+	}
+	if cfg.EmailEnabled && (cfg.ResendAPIKey == "" || cfg.EmailFrom == "") {
+		return Config{}, fmt.Errorf("EMAIL_ENABLED requiere RESEND_API_KEY y EMAIL_FROM")
 	}
 	return cfg, nil
 }

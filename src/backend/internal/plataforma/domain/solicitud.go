@@ -90,4 +90,6 @@ type Credenciales struct {
 	RazonSocial   string `json:"razon_social"`
 	AdminEmail    string `json:"admin_email"`
 	AdminPassword string `json:"admin_password"`
+	AdminID       string `json:"-"`
+	AdminNombre   string `json:"-"`
 }

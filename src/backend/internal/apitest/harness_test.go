@@ -23,6 +23,7 @@ import (
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
 	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
 	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
@@ -97,7 +98,8 @@ func newHarness(t *testing.T) *harness {
 			auditoria, outbox_envios, resumen_comprobantes, resumenes_diarios,
 			comprobante_lineas, comprobantes, stock_movimientos,
 			productos_stock, productos, series_correlativos, clientes, usuarios,
-			config_catalogo, empresas, solicitudes_acceso, platform_admins
+			config_catalogo, empresas, solicitudes_acceso, platform_admins,
+			email_outbox, invitaciones
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("limpiar Postgres: %v", err)
 	}
@@ -164,6 +166,11 @@ func newHarness(t *testing.T) *harness {
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
+	notificacionesSvc := notificaciones.NewService(
+		postgres.NewEmailOutboxRepository(pool),
+		postgres.NewInvitacionRepository(pool),
+		"http://localhost:3000",
+	)
 	server := httptest.NewServer(httpapi.NewAPIHandler(httpapi.Dependencies{
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
@@ -171,6 +178,7 @@ func newHarness(t *testing.T) *harness {
 		APIKeys:        apiKeysRepo,
 		Solicitudes:    solicitudesSvc,
 		PlatformAdmins: platformAdminsRepo,
+		Notificaciones: notificacionesSvc,
 		Uso:            redisadapter.NewUsoStore(redisClient),
 		Metrics:        postgres.NewMetricsRepository(pool),
 		RateLimiter:    redisadapter.NewRedisLimiter(redisClient),

@@ -3,11 +3,14 @@ package httpapi
 // Handlers de usuarios (CU-02). Extraídos de api.go (semana 12).
 
 import (
+	"context"
+	"log"
 	"net/http"
 	"strings"
 
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
 	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 )
@@ -35,6 +38,7 @@ func (a *API) crearUsuario(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	a.enviarInvitacionUsuario(r.Context(), current, usuario)
 	writeJSON(w, http.StatusCreated, usuarioResponse(usuario))
 }
 
@@ -105,6 +109,24 @@ func usuarioResponse(usuario gestiondomain.Usuario) map[string]any {
 	return map[string]any{
 		"id": usuario.ID, "empresa_id": usuario.EmpresaID, "email": usuario.Email,
 		"nombre": usuario.Nombre, "rol": usuario.Rol, "activo": usuario.Activo, "creado_en": usuario.CreadoEn,
+	}
+}
+
+func (a *API) enviarInvitacionUsuario(ctx context.Context, actor platformauth.User, usuario gestiondomain.Usuario) {
+	if a.notificaciones == nil {
+		return
+	}
+	empresa, err := a.gestion.ObtenerEmpresa(ctx, usuario.EmpresaID)
+	if err != nil {
+		log.Printf("invitacion: no se pudo leer empresa %s: %v", usuario.EmpresaID, err)
+		return
+	}
+	if err := a.notificaciones.Invitar(ctx, notificaciones.InvitarParams{
+		EmpresaID: empresa.ID, EmpresaNombre: empresa.RazonSocial,
+		UsuarioID: usuario.ID, Nombre: usuario.Nombre, Email: usuario.Email,
+		Rol: string(usuario.Rol), ActorID: actor.ID,
+	}); err != nil {
+		log.Printf("invitacion: usuario %s: %v", usuario.ID, err)
 	}
 }
 

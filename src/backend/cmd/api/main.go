@@ -20,6 +20,7 @@ import (
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
 	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/config"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
@@ -117,6 +118,15 @@ func run() error {
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 
+	var notificacionesSvc *notificaciones.Service
+	if cfg.EmailEnabled {
+		notificacionesSvc = notificaciones.NewService(
+			postgres.NewEmailOutboxRepository(pool),
+			postgres.NewInvitacionRepository(pool),
+			cfg.FrontendPublicURL,
+		)
+	}
+
 	uow := postgres.NewUnitOfWork(pool)
 	comprobantes := postgres.NewComprobante()
 	var blobs ports.StoragePort
@@ -166,6 +176,7 @@ func run() error {
 		APIKeys:         apiKeysRepo,
 		Solicitudes:     solicitudesSvc,
 		PlatformAdmins:  platformAdminsRepo,
+		Notificaciones:  notificacionesSvc,
 		Uso:             redisadapter.NewUsoStore(redisClient),
 		Metrics:         postgres.NewMetricsRepository(pool),
 		RateLimiter:     redisadapter.NewRedisLimiter(redisClient),

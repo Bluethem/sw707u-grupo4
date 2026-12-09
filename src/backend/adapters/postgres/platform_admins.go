@@ -46,6 +46,28 @@ func (r *PlatformAdminRepository) ObtenerPorID(ctx context.Context, id string) (
 	return admin, nil
 }
 
+func (r *PlatformAdminRepository) ListarActivos(ctx context.Context) ([]plataformadomain.Admin, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, email, password_hash, nombre, activo, creado_en
+		FROM platform_admins WHERE activo ORDER BY creado_en`)
+	if err != nil {
+		return nil, fmt.Errorf("listar platform admins: %w", err)
+	}
+	defer rows.Close()
+	out := make([]plataformadomain.Admin, 0)
+	for rows.Next() {
+		admin, err := scanPlatformAdmin(rows)
+		if err != nil {
+			return nil, fmt.Errorf("leer platform admin: %w", err)
+		}
+		out = append(out, *admin)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listar platform admins: %w", err)
+	}
+	return out, nil
+}
+
 func (r *PlatformAdminRepository) Crear(ctx context.Context, admin plataformadomain.Admin) (plataformadomain.Admin, error) {
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO platform_admins (id, email, password_hash, nombre, activo)

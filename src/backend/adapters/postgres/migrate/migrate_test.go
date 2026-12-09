@@ -46,6 +46,8 @@ func TestUp(t *testing.T) {
 		"blobs",
 		"solicitudes_acceso",
 		"platform_admins",
+		"email_outbox",
+		"invitaciones",
 	}
 	for _, table := range tables {
 		var exists bool

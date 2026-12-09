@@ -94,6 +94,21 @@ docker compose --profile tools run --rm \
 
 El comando es idempotente: si el correo ya existe, actualiza su contraseña y nombre como superadmin de plataforma. El superadmin **no pertenece a una empresa** y solo accede a `/plataforma` (solicitudes, empresas y usuarios); no opera caja, comprobantes ni catálogo de los tenants.
 
+### Correos e invitaciones (Resend)
+
+El backend envía correos transaccionales por la API HTTP de Resend. Configura en `.env`:
+
+```ini
+EMAIL_ENABLED=true
+RESEND_API_KEY=re_...
+EMAIL_FROM=FlowFacture <no-reply@tudominio.com>
+EMAIL_REPLY_TO=soporte@tudominio.com
+```
+
+`EMAIL_FROM` debe usar un dominio verificado en [resend.com/domains](https://resend.com/domains). El worker procesa `email_outbox` y reintenta con backoff.
+
+Las invitaciones se envían al crear usuarios (admin, cajero, desarrollador) y al aprobar una empresa. El enlace apunta a `/invitacion/{token}` y permite crear la contraseña una sola vez.
+
 ---
 
 ## Estructura del repositorio
