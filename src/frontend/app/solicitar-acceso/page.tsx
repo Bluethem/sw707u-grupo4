@@ -4,11 +4,13 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
+import { rucValido } from "@/lib/empresa";
 
 const ayuda: React.CSSProperties = { margin: 0, fontSize: "13px", color: "var(--color-warm-gray)" };
 
 export default function SolicitarAccesoPage() {
   const [ruc, setRuc] = useState("");
+  const [rucError, setRucError] = useState<string | undefined>();
   const [razonSocial, setRazonSocial] = useState("");
   const [adminNombre, setAdminNombre] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
@@ -19,13 +21,20 @@ export default function SolicitarAccesoPage() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(undefined);
+
+    const rucLimpio = ruc.replace(/\D/g, "");
+    if (!rucValido(rucLimpio)) {
+      setRucError("RUC inválido: deben ser 11 dígitos y el dígito verificador debe coincidir.");
+      return;
+    }
+    setRucError(undefined);
     setEnviando(true);
     try {
       await apiFetch("/api/v1/solicitudes-acceso", {
         method: "POST",
         token: null,
         body: {
-          ruc: ruc.replace(/\D/g, ""),
+          ruc: rucLimpio,
           razon_social: razonSocial.trim(),
           admin_nombre: adminNombre.trim(),
           admin_email: adminEmail.trim(),
@@ -86,9 +95,14 @@ export default function SolicitarAccesoPage() {
               inputMode="numeric"
               maxLength={11}
               value={ruc}
-              onChange={(e) => setRuc(e.target.value.replace(/\D/g, ""))}
+              error={rucError}
+              onChange={(e) => {
+                setRuc(e.target.value.replace(/\D/g, ""));
+                setRucError(undefined);
+              }}
               required
             />
+            <p style={ayuda}>11 dígitos, sin guiones. Ejemplo: 20100070970.</p>
             <Input
               label="Razón social"
               value={razonSocial}
