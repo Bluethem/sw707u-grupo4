@@ -7,7 +7,7 @@ import { clearToken, getRol, getToken, setRol as cacheRol } from "@/lib/auth";
 import type { RolUsuario, UsuarioItem } from "@/lib/usuarios";
 export type MeResponse = {
   usuario: UsuarioItem;
-  empresa: { razon_social: string; ruc: string };
+  empresa: { razon_social: string; ruc: string } | null;
   rol: RolUsuario;
 };
 

@@ -114,20 +114,29 @@ function DatosPerfil({ me, onNombre }: { me: MeResponse; onNombre: (u: UsuarioIt
             <span style={datoLabelStyle}>Rol</span>
             <span>{ROL_LABEL[me.rol] ?? me.rol}</span>
           </div>
-          <div style={datoStyle}>
-            <span style={datoLabelStyle}>{me.rol === "desarrollador" ? "Organización" : "Empresa"}</span>
-            <span>
-              {me.empresa.razon_social}
-              {me.rol === "desarrollador" ? "" : ` · RUC ${me.empresa.ruc}`}
-            </span>
-          </div>
+          {me.empresa ? (
+            <div style={datoStyle}>
+              <span style={datoLabelStyle}>{me.rol === "desarrollador" ? "Organización" : "Empresa"}</span>
+              <span>
+                {me.empresa.razon_social}
+                {me.rol === "desarrollador" ? "" : ` · RUC ${me.empresa.ruc}`}
+              </span>
+            </div>
+          ) : (
+            <div style={datoStyle}>
+              <span style={datoLabelStyle}>Cuenta</span>
+              <span>Plataforma</span>
+            </div>
+          )}
         </div>
         <p style={ayudaStyle}>
           {me.rol === "administrador"
             ? "Tu correo se cambia desde Usuarios. Tu propio rol no lo puedes cambiar: debe hacerlo otro administrador."
             : me.rol === "desarrollador"
               ? "Tu usuario pertenece a esta organización. Las API keys emiten con el RUC y las credenciales SUNAT de la empresa, no con datos personales."
-              : "El correo y el rol solo los puede cambiar un administrador."}
+              : me.rol === "superadmin"
+                ? "Cuenta de plataforma: no pertenece a una empresa. Administra tenants, usuarios y solicitudes desde el menú Plataforma."
+                : "El correo y el rol solo los puede cambiar un administrador."}
         </p>
         <AvisoLinea aviso={aviso} />
         <div>

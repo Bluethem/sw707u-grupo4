@@ -52,12 +52,7 @@ function seccionesPara(rol: RolUsuario | null): Seccion[] {
     case "administrador":
       return [operacion, administracion];
     case "superadmin":
-      return [
-        { titulo: "Plataforma", items: [{ href: "/plataforma/solicitudes", label: "Solicitudes" }] },
-        { titulo: "Mi empresa", items: operacion.items },
-        administracion,
-        desarrollo,
-      ];
+      return [{ titulo: "Plataforma", items: [{ href: "/plataforma/solicitudes", label: "Solicitudes" }] }];
     default:
       return [];
   }
@@ -79,7 +74,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const secciones = seccionesPara(rol);
   const contexto =
-    rol === "superadmin" ? "Superadmin" : (me?.empresa.razon_social ?? "");
+    rol === "superadmin" ? "Plataforma" : (me?.empresa?.razon_social ?? "");
   const etiquetaRol = rol ? (ROL_LABEL[rol] ?? rol) : "";
 
   return (
