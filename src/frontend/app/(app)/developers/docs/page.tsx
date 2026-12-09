@@ -15,8 +15,40 @@ const SECCIONES = [
   { id: "idempotencia", label: "Idempotencia" },
   { id: "errores", label: "Errores y límites" },
   { id: "webhooks", label: "Webhooks" },
+  { id: "ia", label: "Usar con IA" },
   { id: "openapi", label: "OpenAPI" },
 ];
+
+function promptIA(baseUrl: string): string {
+  return `Actúa como ingeniero de integraciones para la API de FlowFacture.
+
+Contexto:
+- Base URL: ${baseUrl}
+- Autenticación: header X-API-Key: <TU_API_KEY>. No uses Authorization: Bearer.
+- OpenAPI: adjunto flowfacture-openapi.json (se descarga desde /developers/docs).
+- Scopes: comprobantes:write, comprobantes:read, catalogo:read, catalogo:write, clientes:write.
+- Emisión con catálogo: POST /api/v1/comprobantes.
+- Emisión con líneas libres: POST /api/v1/comprobantes/libre.
+- Ambas requieren Idempotency-Key único por venta.
+- Consulta: GET /api/v1/comprobantes/{id}; descargas /pdf, /xml y /cdr.
+- Estados: PENDIENTE, ENVIADO, ACEPTADO, OBSERVADO, RECHAZADO, ANULADA.
+- Errores: 400 datos inválidos, 401 key inválida, 403 scope insuficiente, 429 rate limit o cuota con Retry-After.
+- Webhooks: eventos comprobante.aceptado, comprobante.rechazado, comprobante.observado y comprobante.anulado.
+  Firma: X-FlowFacture-Signature: t=<unix>,v1=<HMAC-SHA256>.
+
+Tarea:
+1. Genera un cliente TypeScript para Node.js usando fetch, sin dependencias.
+2. Lee FLOWFACTURE_API_URL y FLOWFACTURE_API_KEY desde process.env.
+3. Implementa emitir, consultar con polling, descargar PDF/XML/CDR y manejar 429.
+4. Incluye un ejemplo de uso y un checklist de pruebas.
+5. Si te pido webhooks, valida la firma HMAC antes de procesar el payload.
+6. No inventes campos, endpoints ni códigos de estado. Si falta información, pregúntame antes de codificar.
+
+Restricciones:
+- No incluyas la API key en el código, logs ni ejemplos.
+- No reemplaces X-API-Key por Authorization.
+- No uses el catálogo para líneas libres.`;
+}
 
 const codeStyle: React.CSSProperties = {
   margin: 0,
@@ -73,6 +105,14 @@ function Seccion({ id, titulo, children }: { id: string; titulo: string; childre
 
 export default function DevelopersDocsPage() {
   const [descargando, setDescargando] = useState(false);
+  const [promptCopiado, setPromptCopiado] = useState(false);
+  const prompt = promptIA(getApiBaseUrl());
+
+  async function copiarPrompt() {
+    await navigator.clipboard?.writeText(prompt);
+    setPromptCopiado(true);
+    setTimeout(() => setPromptCopiado(false), 1200);
+  }
 
   async function descargarOpenAPI() {
     setDescargando(true);
@@ -125,9 +165,18 @@ export default function DevelopersDocsPage() {
         >
           API de FlowFacture
         </h1>
-        <p style={{ margin: "0 0 var(--spacing-24)", color: "var(--color-warm-gray)" }}>
+        <p style={{ margin: "0 0 var(--spacing-16)", color: "var(--color-warm-gray)" }}>
           Emite comprobantes a SUNAT con una API key. El RUC y las credenciales SUNAT son de tu empresa.
         </p>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--spacing-8)", marginBottom: "var(--spacing-24)" }}>
+          <Button type="button" onClick={() => void copiarPrompt()}>
+            {promptCopiado ? "Prompt copiado" : "Copiar prompt para IA"}
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => void descargarOpenAPI()} disabled={descargando}>
+            {descargando ? "Descargando…" : "Descargar OpenAPI"}
+          </Button>
+        </div>
 
         <Seccion id="introduccion" titulo="Introducción">
           <p>La API es multi-tenant: cada API key pertenece a una empresa y solo puede operar sobre sus datos.</p>
@@ -252,6 +301,32 @@ curl -OJ ${getApiBaseUrl()}/api/v1/comprobantes/{id}/cdr -H "X-API-Key: ff_tu_ke
           <p>
             Configúralos en <Link href="/developers/webhooks" style={{ color: "var(--color-cyan-edge)" }}>/developers/webhooks</Link>.
           </p>
+        </Seccion>
+
+        <Seccion id="ia" titulo="Usar la documentación con IA">
+          <p>
+            Copia el prompt y pégalo en ChatGPT, Claude, Cursor o tu asistente favorito. Para mejores resultados,
+            descarga <code>openapi.json</code> desde la sección OpenAPI y adjúntalo a la conversación: la URL es
+            autenticada y el asistente no puede abrirla por sí solo.
+          </p>
+          <div
+            style={{
+              padding: "var(--spacing-12)",
+              borderLeft: "3px solid var(--color-cyan-signal)",
+              background: "var(--color-sky-wash)",
+              borderRadius: "var(--radius-inputs)",
+            }}
+          >
+            <strong>No pegues tu API key real en el chat.</strong> El prompt usa <code>&lt;TU_API_KEY&gt;</code> como
+            marcador; configura la key en tu entorno como <code>FLOWFACTURE_API_KEY</code>.
+          </div>
+          <ul style={{ margin: 0, paddingLeft: 20 }}>
+            <li>Generar un cliente TypeScript/Node con fetch.</li>
+            <li>Convertir los ejemplos curl a tu lenguaje o framework.</li>
+            <li>Generar un handler de webhooks con validación HMAC.</li>
+            <li>Revisar el manejo de errores, idempotencia y polling.</li>
+          </ul>
+          <CodeBlock title="Prompt para IA" code={prompt} />
         </Seccion>
 
         <Seccion id="openapi" titulo="OpenAPI">
