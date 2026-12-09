@@ -23,7 +23,9 @@ import (
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	redislib "github.com/redis/go-redis/v9"
 )
@@ -131,7 +133,7 @@ func newHarness(t *testing.T) *harness {
 	emisor := &factapp.Emisor{
 		UoW: uow, Stock: postgres.NewStock(),
 		Productos: postgres.NewProductoEmisionConsulta(pool),
-		Series: postgres.NewSeries(), Comps: comprobantes, Outbox: postgres.NewOutbox(),
+		Series:    postgres.NewSeries(), Comps: comprobantes, Outbox: postgres.NewOutbox(),
 		Firma: firma.Fake{}, PDF: pdf.Fake{}, Storage: blobStore,
 		Empresas: harnessEmpresaReader{repo: empresas},
 	}
@@ -151,10 +153,17 @@ func newHarness(t *testing.T) *harness {
 	}
 	reporteRepo := postgres.NewReporteRepository(pool)
 	reporteSvc := &factapp.Reportes{Store: reporteRepo}
+	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	server := httptest.NewServer(httpapi.NewAPIHandler(httpapi.Dependencies{
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc,
+		APIKeys:     apiKeysRepo,
+		Uso:         redisadapter.NewUsoStore(redisClient),
+		Metrics:     postgres.NewMetricsRepository(pool),
+		RateLimiter: redisadapter.NewRedisLimiter(redisClient),
+		// Holgado: los tests de rate limit crean su propia key con límite 1.
+		RateLimitPerMin: 600,
 	}))
 	t.Cleanup(server.Close)
 
@@ -236,6 +245,53 @@ func (h *harness) SeedOtraEmpresaAdmin(t *testing.T) string {
 		UserID: admin.ID, EmpresaID: empresa.ID, Rol: string(admin.Rol),
 	}); err != nil {
 		t.Fatalf("crear sesion B: %v", err)
+	}
+	return token
+}
+
+// SeedAPIKey crea una API key real en la base y devuelve el valor en claro.
+func (h *harness) SeedAPIKey(
+	t *testing.T, empresaID string, scopes []string, rateLimitPerMin, dailyRequestLimit int,
+) string {
+	t.Helper()
+	key, hash, err := platformauth.GenerateAPIKey()
+	if err != nil {
+		t.Fatalf("generar api key: %v", err)
+	}
+	if _, err := postgres.NewAPIKeysRepository(h.pool).Crear(context.Background(), platformauth.APIKeyInfo{
+		ID:                uuid.NewString(),
+		EmpresaID:         empresaID,
+		Nombre:            "api-key-test",
+		KeyPrefix:         key[:8],
+		Scopes:            scopes,
+		RateLimitPerMin:   rateLimitPerMin,
+		DailyRequestLimit: dailyRequestLimit,
+		Activo:            true,
+	}, hash); err != nil {
+		t.Fatalf("crear api key: %v", err)
+	}
+	return key
+}
+
+// SeedUsuarioRol crea un usuario con el rol pedido y devuelve un token de
+// sesión real, para probar los guards de desarrollador/superadmin.
+func (h *harness) SeedUsuarioRol(t *testing.T, empresaID string, rol gestiondomain.Rol) string {
+	t.Helper()
+	usuario, err := h.gestion.CrearUsuario(context.Background(), empresaID, gestionapp.CrearUsuarioInput{
+		Email: "rol-" + uuid.NewString() + "@empresa.test", Password: "Clave12345!",
+		Nombre: "Usuario " + string(rol), Rol: rol,
+	})
+	if err != nil {
+		t.Fatalf("seed usuario %s: %v", rol, err)
+	}
+	token, err := redisadapter.GenerateToken()
+	if err != nil {
+		t.Fatalf("generar token %s: %v", rol, err)
+	}
+	if err := h.sessions.Create(context.Background(), token, redisadapter.SessionData{
+		UserID: usuario.ID, EmpresaID: empresaID, Rol: string(usuario.Rol),
+	}); err != nil {
+		t.Fatalf("crear sesion %s: %v", rol, err)
 	}
 	return token
 }
