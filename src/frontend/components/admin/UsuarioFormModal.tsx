@@ -20,6 +20,7 @@ type Props = {
   mode: UsuarioModalMode;
   usuario: UsuarioItem | null;
   esUnoMismo: boolean;
+  rolesPermitidos: RolUsuario[];
   onClose: () => void;
   /** Recibe la contraseña temporal cuando se creó un usuario o se restableció. */
   onSaved: (resultado: { usuario: UsuarioItem; passwordTemporal?: string }) => void;
@@ -39,7 +40,7 @@ const TITULOS: Record<UsuarioModalMode, string> = {
   password: "Restablecer contraseña",
 };
 
-export function UsuarioFormModal({ open, mode, usuario, esUnoMismo, onClose, onSaved }: Props) {
+export function UsuarioFormModal({ open, mode, usuario, esUnoMismo, rolesPermitidos, onClose, onSaved }: Props) {
   const [nombre, setNombre] = useState("");
   const [email, setEmail] = useState("");
   const [rol, setRol] = useState<RolUsuario>("cajero");
@@ -126,18 +127,22 @@ export function UsuarioFormModal({ open, mode, usuario, esUnoMismo, onClose, onS
                 style={selectFieldStyle}
                 disabled={mode === "edit" && esUnoMismo}
               >
-                {(Object.keys(ROL_LABEL) as RolUsuario[]).map((r) => (
+                {(rolesPermitidos.map((r) => (
                   <option key={r} value={r}>
                     {ROL_LABEL[r]}
                   </option>
-                ))}
+                )))}
               </select>
               <p style={ayudaStyle}>
                 {mode === "edit" && esUnoMismo
                   ? "No puedes cambiar tu propio rol."
                   : rol === "administrador"
                     ? "Acceso completo: catálogo, series, usuarios, bajas y reportes."
-                    : "Vende en caja, emite comprobantes y consulta."}
+                    : rol === "desarrollador"
+                      ? "Miembro interno de esta empresa: administra API keys y consumo; emite con el RUC de la organización."
+                      : rol === "superadmin"
+                        ? "Plataforma completa y operación de su propia empresa."
+                        : "Vende en caja, emite comprobantes y consulta."}
               </p>
             </label>
           </>

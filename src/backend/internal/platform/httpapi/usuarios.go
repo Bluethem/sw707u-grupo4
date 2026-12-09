@@ -3,11 +3,15 @@ package httpapi
 // Handlers de usuarios (CU-02). Extraídos de api.go (semana 12).
 
 import (
+	"context"
+	"log"
 	"net/http"
 	"strings"
 
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
+	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 )
 
@@ -22,6 +26,10 @@ func (a *API) crearUsuario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current, _ := platformauth.UserFromContext(r.Context())
+	if !puedeAsignarRol(current.Rol, input.Rol) {
+		writeError(w, http.StatusForbidden, "no puedes crear usuarios con ese rol")
+		return
+	}
 	usuario, err := a.gestion.CrearUsuario(r.Context(), current.EmpresaID, gestionapp.CrearUsuarioInput{
 		ActorID: current.ID,
 		Email:   input.Email, Password: input.Password, Nombre: input.Nombre, Rol: input.Rol,
@@ -30,6 +38,7 @@ func (a *API) crearUsuario(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	a.enviarInvitacionUsuario(r.Context(), current, usuario)
 	writeJSON(w, http.StatusCreated, usuarioResponse(usuario))
 }
 
@@ -64,6 +73,19 @@ func (a *API) actualizarUsuario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current, _ := platformauth.UserFromContext(r.Context())
+	actual, err := a.usuarios.Obtener(r.Context(), current.EmpresaID, input.ID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	if !puedeGestionarUsuario(current.Rol, actual.Rol) {
+		writeError(w, http.StatusForbidden, "no puedes gestionar a ese usuario")
+		return
+	}
+	if input.Rol != nil && !puedeAsignarRol(current.Rol, *input.Rol) {
+		writeError(w, http.StatusForbidden, "no puedes asignar ese rol")
+		return
+	}
 	usuario, err := a.gestion.ActualizarUsuario(r.Context(), current.EmpresaID, input.ID, gestionapp.ActualizarUsuarioInput{
 		ActorID: current.ID,
 		Email:   input.Email, Password: input.Password, Nombre: input.Nombre, Rol: input.Rol, Activo: input.Activo,
@@ -88,4 +110,49 @@ func usuarioResponse(usuario gestiondomain.Usuario) map[string]any {
 		"id": usuario.ID, "empresa_id": usuario.EmpresaID, "email": usuario.Email,
 		"nombre": usuario.Nombre, "rol": usuario.Rol, "activo": usuario.Activo, "creado_en": usuario.CreadoEn,
 	}
+}
+
+func (a *API) enviarInvitacionUsuario(ctx context.Context, actor platformauth.User, usuario gestiondomain.Usuario) {
+	if a.notificaciones == nil {
+		return
+	}
+	empresa, err := a.gestion.ObtenerEmpresa(ctx, usuario.EmpresaID)
+	if err != nil {
+		log.Printf("invitacion: no se pudo leer empresa %s: %v", usuario.EmpresaID, err)
+		return
+	}
+	if err := a.notificaciones.Invitar(ctx, notificaciones.InvitarParams{
+		EmpresaID: empresa.ID, EmpresaNombre: empresa.RazonSocial,
+		UsuarioID: usuario.ID, Nombre: usuario.Nombre, Email: usuario.Email,
+		Rol: string(usuario.Rol), ActorID: actor.ID,
+	}); err != nil {
+		log.Printf("invitacion: usuario %s: %v", usuario.ID, err)
+	}
+}
+
+func platformAdminResponse(admin plataformadomain.Admin) map[string]any {
+	return map[string]any{
+		"id": admin.ID, "empresa_id": "", "email": admin.Email,
+		"nombre": admin.Nombre, "rol": platformauth.RolSuperadmin,
+		"activo": admin.Activo, "creado_en": admin.CreadoEn,
+	}
+}
+
+// puedeAsignarRol limita qué roles puede crear o asignar cada actor. El
+// administrador de una empresa no puede crear ni asignar superadmins; ese rol
+// queda reservado a otra persona con ese mismo rol.
+func puedeAsignarRol(actorRol string, rol gestiondomain.Rol) bool {
+	if actorRol != platformauth.RolAdministrador {
+		return false
+	}
+	// superadmin es una identidad de plataforma, no un rol de tenant. Los
+	// roles desconocidos pasan para que la validación de dominio responda 400.
+	return string(rol) != platformauth.RolSuperadmin
+}
+
+// puedeGestionarUsuario: los usuarios de plataforma ya no viven en la tabla
+// de usuarios, así que el admin de un tenant puede gestionar a todos los
+// usuarios de su empresa.
+func puedeGestionarUsuario(actorRol string, _ gestiondomain.Rol) bool {
+	return actorRol == platformauth.RolAdministrador
 }

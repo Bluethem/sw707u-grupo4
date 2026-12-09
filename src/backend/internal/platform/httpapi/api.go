@@ -13,9 +13,20 @@ import (
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
+	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
+	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/webhooks"
 	"golang.org/x/crypto/bcrypt"
 )
+
+type PlatformAdminStore interface {
+	ObtenerPorEmail(ctx context.Context, email string) (*plataformadomain.Admin, error)
+	ObtenerPorID(ctx context.Context, id string) (*plataformadomain.Admin, error)
+	ListarActivos(ctx context.Context) ([]plataformadomain.Admin, error)
+	Actualizar(ctx context.Context, admin plataformadomain.Admin) error
+}
 
 type SessionStore interface {
 	Create(context.Context, string, redis.SessionData) error
@@ -39,6 +50,21 @@ type Dependencies struct {
 	APIKeys      APIKeysStore
 	CORSOrigins  []string
 
+	Solicitudes *plataformaapp.Service
+
+	SolicitudesUsuario SolicitudUsuarioStore
+	Empresas           EmpresaFinder
+
+	PlatformAdmins      PlatformAdminStore
+	Plataforma          PlataformaStore
+	Webhooks            *webhooks.Service
+	AuditoriaPlataforma AuditoriaPlataformaStore
+
+	Notificaciones *notificaciones.Service
+
+	Uso     platformauth.UsoStore
+	Metrics MetricsStore
+
 	RateLimiter           RateLimiter
 	RateLimitPerMin       int
 	PublicRateLimitPerMin int
@@ -46,18 +72,28 @@ type Dependencies struct {
 }
 
 type API struct {
-	gestion      *gestionapp.Service
-	usuarios     gestionapp.UsuarioRepository
-	sessions     SessionStore
-	emisor       *factapp.Emisor
-	query        ports.ComprobanteQuery
-	comprobantes *factapp.Comprobantes
-	documentos   *factapp.Documentos
-	consulta     *factapp.Consulta
-	resumenes    *factapp.Resumenes
-	reportes     *factapp.Reportes
-	credenciales *factapp.CredencialesSunat
-	apiKeys      APIKeysStore
+	gestion             *gestionapp.Service
+	usuarios            gestionapp.UsuarioRepository
+	sessions            SessionStore
+	emisor              *factapp.Emisor
+	query               ports.ComprobanteQuery
+	comprobantes        *factapp.Comprobantes
+	documentos          *factapp.Documentos
+	consulta            *factapp.Consulta
+	resumenes           *factapp.Resumenes
+	reportes            *factapp.Reportes
+	credenciales        *factapp.CredencialesSunat
+	apiKeys             APIKeysStore
+	solicitudes         *plataformaapp.Service
+	solicitudesUsuario  SolicitudUsuarioStore
+	empresas            EmpresaFinder
+	platformAdmins      PlatformAdminStore
+	plataforma          PlataformaStore
+	webhooks            *webhooks.Service
+	auditoriaPlataforma AuditoriaPlataformaStore
+	notificaciones      *notificaciones.Service
+	uso                 platformauth.UsoStore
+	metrics             MetricsStore
 
 	rateLimiter           RateLimiter
 	rateLimitPerMin       int
@@ -71,8 +107,18 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		emisor: deps.Emisor, query: deps.Query, comprobantes: deps.Comprobantes,
 		documentos: deps.Documentos, consulta: deps.Consulta, resumenes: deps.Resumenes,
 		reportes: deps.Reportes, credenciales: deps.Credenciales,
-		apiKeys:     deps.APIKeys,
-		rateLimiter: deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
+		apiKeys:             deps.APIKeys,
+		solicitudes:         deps.Solicitudes,
+		solicitudesUsuario:  deps.SolicitudesUsuario,
+		empresas:            deps.Empresas,
+		platformAdmins:      deps.PlatformAdmins,
+		plataforma:          deps.Plataforma,
+		webhooks:            deps.Webhooks,
+		auditoriaPlataforma: deps.AuditoriaPlataforma,
+		notificaciones:      deps.Notificaciones,
+		uso:                 deps.Uso,
+		metrics:             deps.Metrics,
+		rateLimiter:         deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
 		publicRateLimitPerMin: deps.PublicRateLimitPerMin, loginRateLimitPerMin: deps.LoginRateLimitPerMin,
 	}
 	mux := http.NewServeMux()
@@ -81,67 +127,151 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("POST /api/v1/publico/consulta", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.consultaPublica)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/pdf", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarPDFPublico)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/xml", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarXMLPublico)))
+	mux.Handle("POST /api/v1/solicitudes-acceso",
+		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudAcceso)))
+	mux.Handle("POST /api/v1/solicitudes-desarrollador",
+		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudDesarrollador)))
+	mux.Handle("GET /api/v1/invitaciones/{token}",
+		api.limitByIP("invitacion", api.publicRateLimitPerMin, http.HandlerFunc(api.consultarInvitacion)))
+	mux.Handle("POST /api/v1/invitaciones/{token}",
+		api.limitByIP("invitacion", api.publicRateLimitPerMin, http.HandlerFunc(api.aceptarInvitacion)))
 
+	todos := []string{
+		platformauth.RolAdministrador, platformauth.RolCajero,
+		platformauth.RolDesarrollador, platformauth.RolSuperadmin,
+	}
+	tenant := []string{
+		platformauth.RolAdministrador, platformauth.RolCajero,
+	}
+	admins := []string{platformauth.RolAdministrador}
+	developers := []string{platformauth.RolDesarrollador}
+	superadmins := []string{platformauth.RolSuperadmin}
+	docs := []string{platformauth.RolAdministrador, platformauth.RolDesarrollador, platformauth.RolSuperadmin}
+
+	session := func(roles ...string) func(http.HandlerFunc) http.Handler {
+		return func(handler http.HandlerFunc) http.Handler {
+			return api.sessionAuth(roles, handler)
+		}
+	}
 	authOnly := platformauth.Authenticate(api.lookupSession)
-	authenticated := func(handler http.Handler) http.Handler {
-		return api.authenticate(authOnly, api.limitByEmpresa("api", api.rateLimitPerMin, handler))
+	sinLimite := func(roles ...string) func(http.HandlerFunc) http.Handler {
+		return func(handler http.HandlerFunc) http.Handler {
+			return api.sessionSinLimite(authOnly, roles, handler)
+		}
 	}
-	admin := func(handler http.HandlerFunc) http.Handler {
-		return authenticated(platformauth.RequireRole(platformauth.RolAdministrador)(handler))
+	apiOrSession := func(scope string, roles ...string) func(http.HandlerFunc) http.Handler {
+		return func(handler http.HandlerFunc) http.Handler {
+			return api.authz(scope, roles, handler)
+		}
 	}
-	sessionAdmin := func(handler http.HandlerFunc) http.Handler {
-		return authOnly(api.limitByEmpresa("api", api.rateLimitPerMin, platformauth.RequireRole(platformauth.RolAdministrador)(handler)))
+	apiKeyOnly := func(scope string) func(http.HandlerFunc) http.Handler {
+		return func(handler http.HandlerFunc) http.Handler {
+			return api.authzKeyOnly(scope, handler)
+		}
 	}
-	mux.Handle("POST /api/v1/auth/logout", authenticated(http.HandlerFunc(api.logout)))
-	mux.Handle("GET /api/v1/auth/me", authenticated(http.HandlerFunc(api.me)))
-	mux.Handle("PATCH /api/v1/auth/me", authenticated(http.HandlerFunc(api.actualizarPerfil)))
-	mux.Handle("POST /api/v1/auth/password", authenticated(http.HandlerFunc(api.cambiarPassword)))
-	mux.Handle("POST /api/v1/comprobantes", authenticated(http.HandlerFunc(api.emitirComprobante)))
-	mux.Handle("GET /api/v1/comprobantes/{id}", authenticated(http.HandlerFunc(api.obtenerComprobante)))
-	mux.Handle("GET /api/v1/comprobantes/{id}/pdf", authenticated(http.HandlerFunc(api.descargarPDFComprobante)))
-	mux.Handle("GET /api/v1/comprobantes/{id}/xml", authenticated(http.HandlerFunc(api.descargarXMLComprobante)))
-	mux.Handle("GET /api/v1/comprobantes/{id}/cdr", authenticated(http.HandlerFunc(api.descargarCDRComprobante)))
-	mux.Handle("GET /api/v1/comprobantes", authenticated(http.HandlerFunc(api.listarComprobantes)))
-	mux.Handle("POST /api/v1/comprobantes/{id}/reenviar", admin(api.reenviarComprobante))
-	mux.Handle("POST /api/v1/comprobantes/{id}/baja", admin(api.solicitarBajaComprobante))
-	mux.Handle("POST /api/v1/resumenes", admin(api.generarResumen))
-	mux.Handle("GET /api/v1/resumenes", admin(api.listarResumenes))
-	mux.Handle("GET /api/v1/resumenes/{id}", admin(api.obtenerResumen))
-	mux.Handle("GET /api/v1/reportes/ventas", admin(api.reporteVentasJSON))
-	mux.Handle("GET /api/v1/reportes/ventas.csv", admin(api.reporteVentasCSV))
-	mux.Handle("GET /api/v1/configuracion/catalogo", admin(api.getConfigCatalogo))
-	mux.Handle("PATCH /api/v1/configuracion/catalogo", admin(api.patchConfigCatalogo))
-	mux.Handle("POST /api/v1/clientes", authenticated(http.HandlerFunc(api.crearCliente)))
-	mux.Handle("GET /api/v1/clientes", authenticated(http.HandlerFunc(api.listarClientes)))
-	mux.Handle("GET /api/v1/clientes/{id}", authenticated(http.HandlerFunc(api.obtenerCliente)))
-	mux.Handle("PATCH /api/v1/clientes/{id}", authenticated(http.HandlerFunc(api.actualizarCliente)))
-	mux.Handle("GET /api/v1/auditoria", admin(api.listarAuditoria))
-	mux.Handle("GET /api/v1/empresas/me", admin(api.obtenerEmpresa))
-	mux.Handle("PATCH /api/v1/empresas/me", admin(api.actualizarEmpresa))
-	mux.Handle("GET /api/v1/empresas/me/sunat", sessionAdmin(api.obtenerCredencialesSunat))
-	mux.Handle("PUT /api/v1/empresas/me/sunat", sessionAdmin(api.guardarCredencialesSunat))
-	mux.Handle("DELETE /api/v1/empresas/me/sunat", sessionAdmin(api.eliminarCredencialesSunat))
-	mux.Handle("GET /api/v1/api-keys", sessionAdmin(api.listarAPIKeys))
-	mux.Handle("POST /api/v1/api-keys", sessionAdmin(api.crearAPIKey))
-	mux.Handle("DELETE /api/v1/api-keys/{id}", sessionAdmin(api.desactivarAPIKey))
-	mux.Handle("POST /api/v1/usuarios", admin(api.crearUsuario))
-	mux.Handle("GET /api/v1/usuarios", admin(api.listarUsuarios))
-	mux.Handle("PATCH /api/v1/usuarios", admin(api.actualizarUsuario))
-	mux.Handle("POST /api/v1/series", admin(api.crearSerie))
-	// Lectura para cualquier usuario autenticado: el cajero elige la serie al emitir.
-	mux.Handle("GET /api/v1/series", authenticated(http.HandlerFunc(api.listarSeries)))
-	mux.Handle("PATCH /api/v1/series", admin(api.actualizarSerie))
-	mux.Handle("POST /api/v1/productos/carga-masiva/preview", admin(api.previewCargaMasiva))
-	mux.Handle("POST /api/v1/productos/carga-masiva/confirmar", admin(api.confirmarCargaMasiva))
-	mux.Handle("POST /api/v1/productos/carga-masiva", admin(api.cargaMasivaProductos))
-	mux.Handle("POST /api/v1/productos", admin(api.crearProducto))
-	mux.Handle("PATCH /api/v1/productos/{id}", admin(api.actualizarProducto))
-	mux.Handle("POST /api/v1/productos/{id}/ajustes-stock", admin(api.ajustarStockProducto))
-	mux.Handle("GET /api/v1/productos/{id}/movimientos", admin(api.listarMovimientosProducto))
-	mux.Handle("GET /api/v1/productos/{id}/dependencias", admin(api.dependenciasProducto))
-	mux.Handle("DELETE /api/v1/productos/{id}", admin(api.eliminarProducto))
-	mux.Handle("GET /api/v1/productos", authenticated(http.HandlerFunc(api.listarProductos)))
-	mux.Handle("GET /api/v1/productos/{id}", authenticated(http.HandlerFunc(api.obtenerProducto)))
+
+	mux.Handle("POST /api/v1/auth/logout", sinLimite(todos...)(api.logout))
+	mux.Handle("GET /api/v1/auth/me", sinLimite(todos...)(api.me))
+	mux.Handle("PATCH /api/v1/auth/me", session(todos...)(api.actualizarPerfil))
+	mux.Handle("POST /api/v1/auth/password", session(todos...)(api.cambiarPassword))
+	mux.Handle("GET /api/openapi.json", session(docs...)(api.openapi))
+
+	mux.Handle("POST /api/v1/comprobantes",
+		apiOrSession(platformauth.ScopeComprobantesWrite, tenant...)(api.emitirComprobante))
+	// Líneas libres: solo integraciones, sin producto ni stock. La UI de caja
+	// sigue emitiendo contra el catálogo.
+	mux.Handle("POST /api/v1/comprobantes/libre",
+		apiKeyOnly(platformauth.ScopeComprobantesWrite)(api.emitirComprobanteLibre))
+	mux.Handle("GET /api/v1/comprobantes/{id}",
+		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.obtenerComprobante))
+	mux.Handle("GET /api/v1/comprobantes/{id}/pdf",
+		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.descargarPDFComprobante))
+	mux.Handle("GET /api/v1/comprobantes/{id}/xml",
+		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.descargarXMLComprobante))
+	mux.Handle("GET /api/v1/comprobantes/{id}/cdr",
+		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.descargarCDRComprobante))
+	mux.Handle("GET /api/v1/comprobantes",
+		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.listarComprobantes))
+	mux.Handle("POST /api/v1/comprobantes/{id}/reenviar", session(admins...)(api.reenviarComprobante))
+	mux.Handle("POST /api/v1/comprobantes/{id}/baja", session(admins...)(api.solicitarBajaComprobante))
+
+	mux.Handle("POST /api/v1/resumenes", session(admins...)(api.generarResumen))
+	mux.Handle("GET /api/v1/resumenes", session(admins...)(api.listarResumenes))
+	mux.Handle("GET /api/v1/resumenes/{id}", session(admins...)(api.obtenerResumen))
+	mux.Handle("GET /api/v1/reportes/ventas", session(admins...)(api.reporteVentasJSON))
+	mux.Handle("GET /api/v1/reportes/ventas.csv", session(admins...)(api.reporteVentasCSV))
+	mux.Handle("GET /api/v1/configuracion/catalogo", session(admins...)(api.getConfigCatalogo))
+	mux.Handle("PATCH /api/v1/configuracion/catalogo", session(admins...)(api.patchConfigCatalogo))
+
+	mux.Handle("POST /api/v1/clientes",
+		apiOrSession(platformauth.ScopeClientesWrite, tenant...)(api.crearCliente))
+	mux.Handle("GET /api/v1/clientes",
+		apiOrSession(platformauth.ScopeClientesRead, tenant...)(api.listarClientes))
+	mux.Handle("GET /api/v1/clientes/{id}",
+		apiOrSession(platformauth.ScopeClientesRead, tenant...)(api.obtenerCliente))
+	mux.Handle("PATCH /api/v1/clientes/{id}",
+		apiOrSession(platformauth.ScopeClientesWrite, tenant...)(api.actualizarCliente))
+
+	mux.Handle("GET /api/v1/auditoria", session(admins...)(api.listarAuditoria))
+	mux.Handle("GET /api/v1/empresas/me", session(admins...)(api.obtenerEmpresa))
+	mux.Handle("PATCH /api/v1/empresas/me", session(admins...)(api.actualizarEmpresa))
+	mux.Handle("GET /api/v1/empresas/me/sunat", session(admins...)(api.obtenerCredencialesSunat))
+	mux.Handle("PUT /api/v1/empresas/me/sunat", session(admins...)(api.guardarCredencialesSunat))
+	mux.Handle("DELETE /api/v1/empresas/me/sunat", session(admins...)(api.eliminarCredencialesSunat))
+
+	// Portal de desarrolladores: la administración de keys no es del admin.
+	mux.Handle("GET /api/v1/api-keys", session(developers...)(api.listarAPIKeys))
+	mux.Handle("POST /api/v1/api-keys", session(developers...)(api.crearAPIKey))
+	mux.Handle("DELETE /api/v1/api-keys/{id}", session(developers...)(api.desactivarAPIKey))
+	mux.Handle("GET /api/v1/api-keys/{id}/webhook", session(developers...)(api.obtenerWebhook))
+	mux.Handle("PUT /api/v1/api-keys/{id}/webhook", session(developers...)(api.guardarWebhook))
+	mux.Handle("DELETE /api/v1/api-keys/{id}/webhook", session(developers...)(api.eliminarWebhook))
+	mux.Handle("GET /api/v1/api-keys/{id}/webhook/deliveries", session(developers...)(api.listarEntregasWebhook))
+	mux.Handle("POST /api/v1/api-keys/{id}/webhook/probar", session(developers...)(api.probarWebhook))
+	mux.Handle("GET /api/v1/developers/usage", session(developers...)(api.obtenerConsumo))
+
+	// Plataforma: solo superadmin.
+	mux.Handle("GET /api/v1/plataforma/solicitudes", session(superadmins...)(api.listarSolicitudesAcceso))
+	mux.Handle("POST /api/v1/plataforma/solicitudes/{id}/aprobar", session(superadmins...)(api.aprobarSolicitudAcceso))
+	mux.Handle("POST /api/v1/plataforma/solicitudes/{id}/rechazar", session(superadmins...)(api.rechazarSolicitudAcceso))
+	mux.Handle("GET /api/v1/plataforma/empresas", session(superadmins...)(api.listarEmpresasPlataforma))
+	mux.Handle("PATCH /api/v1/plataforma/empresas/{id}", session(superadmins...)(api.actualizarEmpresaPlataforma))
+	mux.Handle("GET /api/v1/plataforma/usuarios", session(superadmins...)(api.listarUsuariosPlataforma))
+	mux.Handle("PATCH /api/v1/plataforma/usuarios/{id}", session(superadmins...)(api.actualizarUsuarioPlataforma))
+	mux.Handle("POST /api/v1/plataforma/usuarios/{id}/reset-password", session(superadmins...)(api.resetPasswordUsuarioPlataforma))
+	mux.Handle("GET /api/v1/plataforma/auditoria", session(superadmins...)(api.listarAuditoriaPlataforma))
+
+	// Solicitudes de desarrollador: las gestiona el admin del tenant.
+	mux.Handle("GET /api/v1/solicitudes-desarrollador", session(admins...)(api.listarSolicitudesDesarrollador))
+	mux.Handle("POST /api/v1/solicitudes-desarrollador/{id}/aprobar", session(admins...)(api.aprobarSolicitudDesarrollador))
+	mux.Handle("POST /api/v1/solicitudes-desarrollador/{id}/rechazar", session(admins...)(api.rechazarSolicitudDesarrollador))
+
+	mux.Handle("POST /api/v1/usuarios", session(admins...)(api.crearUsuario))
+	mux.Handle("GET /api/v1/usuarios", session(admins...)(api.listarUsuarios))
+	mux.Handle("PATCH /api/v1/usuarios", session(admins...)(api.actualizarUsuario))
+
+	mux.Handle("POST /api/v1/series", session(admins...)(api.crearSerie))
+	// Lectura para cualquier usuario de la empresa: el cajero elige la serie al
+	// emitir y una API key necesita conocer las series disponibles.
+	mux.Handle("GET /api/v1/series", apiOrSession("", tenant...)(api.listarSeries))
+	mux.Handle("PATCH /api/v1/series", session(admins...)(api.actualizarSerie))
+
+	mux.Handle("POST /api/v1/productos/carga-masiva/preview", session(admins...)(api.previewCargaMasiva))
+	mux.Handle("POST /api/v1/productos/carga-masiva/confirmar", session(admins...)(api.confirmarCargaMasiva))
+	mux.Handle("POST /api/v1/productos/carga-masiva", session(admins...)(api.cargaMasivaProductos))
+	mux.Handle("POST /api/v1/productos",
+		apiOrSession(platformauth.ScopeCatalogoWrite, admins...)(api.crearProducto))
+	mux.Handle("PATCH /api/v1/productos/{id}",
+		apiOrSession(platformauth.ScopeCatalogoWrite, admins...)(api.actualizarProducto))
+	mux.Handle("POST /api/v1/productos/{id}/ajustes-stock", session(admins...)(api.ajustarStockProducto))
+	mux.Handle("GET /api/v1/productos/{id}/movimientos", session(admins...)(api.listarMovimientosProducto))
+	mux.Handle("GET /api/v1/productos/{id}/dependencias", session(admins...)(api.dependenciasProducto))
+	mux.Handle("DELETE /api/v1/productos/{id}", session(admins...)(api.eliminarProducto))
+	mux.Handle("GET /api/v1/productos",
+		apiOrSession(platformauth.ScopeCatalogoRead, tenant...)(api.listarProductos))
+	mux.Handle("GET /api/v1/productos/{id}",
+		apiOrSession(platformauth.ScopeCatalogoRead, tenant...)(api.obtenerProducto))
+
 	return withCORS(deps.CORSOrigins, mux)
 }
 
@@ -152,6 +282,22 @@ func (a *API) lookupSession(ctx context.Context, token string) (platformauth.Use
 	}
 	if session == nil {
 		return platformauth.User{}, platformauth.ErrSessionNotFound
+	}
+	if session.Scope == "platform" {
+		if a.platformAdmins == nil {
+			return platformauth.User{}, platformauth.ErrSessionNotFound
+		}
+		admin, err := a.platformAdmins.ObtenerPorID(ctx, session.UserID)
+		if err != nil {
+			return platformauth.User{}, err
+		}
+		if admin == nil || !admin.Activo {
+			_ = a.sessions.Delete(ctx, token)
+			return platformauth.User{}, platformauth.ErrSessionNotFound
+		}
+		return platformauth.User{
+			ID: admin.ID, Rol: platformauth.RolSuperadmin,
+		}, nil
 	}
 	// Redis solo dice que el token existe. El estado y el rol se leen de la
 	// base en cada petición: así desactivar a alguien o cambiarle el rol tiene
@@ -179,7 +325,34 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	usuario, err := a.usuarios.ObtenerPorEmail(r.Context(), gestiondomain.NormalizarEmail(input.Email))
+	email := gestiondomain.NormalizarEmail(input.Email)
+	if a.platformAdmins != nil {
+		admin, err := a.platformAdmins.ObtenerPorEmail(r.Context(), email)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		if admin != nil {
+			if !admin.Activo || platformauth.VerifyPassword(admin.PasswordHash, input.Password) != nil {
+				writeError(w, http.StatusUnauthorized, "credenciales invalidas")
+				return
+			}
+			token, err := redis.GenerateToken()
+			if err != nil {
+				writeDomainError(w, err)
+				return
+			}
+			if err := a.sessions.Create(r.Context(), token, redis.SessionData{
+				UserID: admin.ID, Rol: platformauth.RolSuperadmin, Scope: "platform",
+			}); err != nil {
+				writeDomainError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"token": token})
+			return
+		}
+	}
+	usuario, err := a.usuarios.ObtenerPorEmail(r.Context(), email)
 	if errors.Is(err, gestiondomain.ErrNoEncontrado) {
 		writeError(w, http.StatusUnauthorized, "credenciales invalidas")
 		return
@@ -242,6 +415,27 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	current, _ := platformauth.UserFromContext(r.Context())
+	if current.Rol == platformauth.RolSuperadmin && current.EmpresaID == "" {
+		if a.platformAdmins == nil {
+			writeError(w, http.StatusInternalServerError, "error interno")
+			return
+		}
+		admin, err := a.platformAdmins.ObtenerPorID(r.Context(), current.ID)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		if admin == nil {
+			writeError(w, http.StatusUnauthorized, "no autorizado")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"usuario": platformAdminResponse(*admin),
+			"empresa": nil,
+			"rol":     platformauth.RolSuperadmin,
+		})
+		return
+	}
 	usuario, err := a.usuarios.Obtener(r.Context(), current.EmpresaID, current.ID)
 	if err != nil {
 		writeDomainError(w, err)

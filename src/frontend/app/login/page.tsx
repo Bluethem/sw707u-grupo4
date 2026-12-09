@@ -1,24 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
-import { homePathForRol, isAuthenticated, setToken } from "@/lib/auth";
+import { homePathForRol, setToken } from "@/lib/auth";
+import { useAuth } from "@/components/shell/AuthProvider";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { me, loading: authLoading, refresh } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [formError, setFormError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!isAuthenticated()) return;
-    apiFetch<{ rol: string }>("/api/v1/auth/me")
-      .then((me) => router.replace(homePathForRol(me.rol)))
-      .catch(() => router.replace("/caja"));
-  }, [router]);
+    if (!authLoading && me) router.replace(homePathForRol(me.rol));
+  }, [authLoading, me, router]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -31,8 +31,12 @@ export default function LoginPage() {
         token: null,
       });
       setToken(data.token);
-      const me = await apiFetch<{ rol: string }>("/api/v1/auth/me");
-      router.replace(homePathForRol(me.rol));
+      const next = await refresh();
+      if (!next) {
+        setFormError("No se pudo cargar tu perfil. Reintenta en unos segundos.");
+        return;
+      }
+      router.replace(homePathForRol(next.rol));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setFormError("Credenciales inválidas");
@@ -100,6 +104,12 @@ export default function LoginPage() {
             {submitting ? "Ingresando…" : "Iniciar sesión"}
           </Button>
         </form>
+        <p style={{ textAlign: "center", margin: "var(--spacing-16) 0 0", fontSize: "13px", color: "var(--color-warm-gray)" }}>
+          ¿Tu empresa aún no tiene cuenta?{" "}
+          <Link href="/solicitar-acceso" style={{ color: "var(--color-cyan-edge)" }}>
+            Solicita acceso
+          </Link>
+        </p>
       </Card>
     </main>
   );

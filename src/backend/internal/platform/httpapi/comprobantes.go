@@ -114,6 +114,106 @@ func comandoDesdeInput(input comprobanteInput, key string) (factapp.EmitirComand
 	return cmd, nil
 }
 
+type comprobanteLibreInput struct {
+	Tipo    domain.TipoComprobante `json:"tipo"`
+	Serie   string                 `json:"serie"`
+	Cliente *clienteInput          `json:"cliente"`
+	Lineas  []lineaLibreInput      `json:"lineas"`
+}
+
+type lineaLibreInput struct {
+	Descripcion    string            `json:"descripcion"`
+	Unidad         string            `json:"unidad"`
+	Cantidad       int64             `json:"cantidad"`
+	PrecioUnitario string            `json:"precio_unitario"`
+	Afectacion     domain.Afectacion `json:"afectacion"`
+}
+
+// emitirComprobanteLibre atiende solo integraciones (API key): no usa catálogo
+// ni descuenta stock.
+func (a *API) emitirComprobanteLibre(w http.ResponseWriter, r *http.Request) {
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if key == "" {
+		writeError(w, http.StatusBadRequest, "Idempotency-Key requerido")
+		return
+	}
+	var input comprobanteLibreInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	cmd, err := comandoLibreDesdeInput(input, key)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	user, _ := platformauth.UserFromContext(r.Context())
+	cmd.EmpresaID = user.EmpresaID
+	if a.emisor == nil {
+		writeError(w, http.StatusInternalServerError, "error interno")
+		return
+	}
+	comprobante, created, err := a.emisor.EmitirLibre(r.Context(), cmd)
+	if err != nil {
+		writeFacturacionError(w, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, comprobanteResponse(comprobante))
+}
+
+func comandoLibreDesdeInput(input comprobanteLibreInput, key string) (factapp.EmitirLibreComando, error) {
+	if input.Tipo != domain.TipoBoleta && input.Tipo != domain.TipoFactura {
+		return factapp.EmitirLibreComando{}, errors.New("tipo comprobante invalido")
+	}
+	if strings.TrimSpace(input.Serie) == "" {
+		return factapp.EmitirLibreComando{}, errors.New("serie requerida")
+	}
+	if len(input.Lineas) == 0 {
+		return factapp.EmitirLibreComando{}, domain.ErrLineasVacias
+	}
+	cmd := factapp.EmitirLibreComando{
+		Tipo: input.Tipo, Serie: strings.TrimSpace(input.Serie),
+		IdempotencyKey: key, Lineas: make([]factapp.EmitirLineaLibre, 0, len(input.Lineas)),
+	}
+	if input.Cliente != nil {
+		cmd.Cliente = &domain.DatosCliente{
+			TipoDoc: input.Cliente.TipoDoc, Numero: input.Cliente.Numero,
+			RazonSocial: input.Cliente.RazonSocial,
+		}
+	}
+	for _, inputLinea := range input.Lineas {
+		precio, err := decimal.NewFromString(inputLinea.PrecioUnitario)
+		if err != nil {
+			return factapp.EmitirLibreComando{}, errors.New("precio_unitario invalido")
+		}
+		if strings.TrimSpace(inputLinea.Descripcion) == "" {
+			return factapp.EmitirLibreComando{}, errors.New("descripcion requerida")
+		}
+		if inputLinea.Cantidad <= 0 {
+			return factapp.EmitirLibreComando{}, errors.New("cantidad debe ser > 0")
+		}
+		if !precio.GreaterThan(decimal.Zero) {
+			return factapp.EmitirLibreComando{}, errors.New("precio debe ser > 0")
+		}
+		if inputLinea.Afectacion != domain.AfectacionGravado &&
+			inputLinea.Afectacion != domain.AfectacionExonerado &&
+			inputLinea.Afectacion != domain.AfectacionInafecto {
+			return factapp.EmitirLibreComando{}, errors.New("afectacion invalida")
+		}
+		cmd.Lineas = append(cmd.Lineas, factapp.EmitirLineaLibre{
+			Descripcion:    strings.TrimSpace(inputLinea.Descripcion),
+			Unidad:         strings.ToUpper(strings.TrimSpace(inputLinea.Unidad)),
+			Cantidad:       inputLinea.Cantidad,
+			PrecioUnitario: precio,
+			Afectacion:     inputLinea.Afectacion,
+		})
+	}
+	return cmd, nil
+}
+
 func (a *API) obtenerComprobante(w http.ResponseWriter, r *http.Request) {
 	user, _ := platformauth.UserFromContext(r.Context())
 	if a.query == nil {

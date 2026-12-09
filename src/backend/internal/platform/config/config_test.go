@@ -241,7 +241,7 @@ func TestLoad_RateLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.RateLimitPerMin != 60 || cfg.PublicRateLimitPerMin != 20 || cfg.LoginRateLimitPerMin != 10 {
+	if cfg.RateLimitPerMin != 120 || cfg.PublicRateLimitPerMin != 20 || cfg.LoginRateLimitPerMin != 10 {
 		t.Fatalf("defaults api=%d public=%d login=%d", cfg.RateLimitPerMin, cfg.PublicRateLimitPerMin, cfg.LoginRateLimitPerMin)
 	}
 

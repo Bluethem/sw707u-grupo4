@@ -119,3 +119,130 @@ p {
   padding: 2px 8px;
   border-radius: 4px;
 }
+
+/* App shell: top bar simple + sidebar por rol. */
+.app-shell {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  min-height: calc(100vh - 66px);
+}
+
+.app-sidebar {
+  width: 236px;
+  flex: 0 0 236px;
+  padding: var(--spacing-24) var(--spacing-16);
+  border-right: 1px solid var(--color-stone-border);
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  background: var(--color-stone-canvas);
+}
+
+.app-main {
+  flex: 1;
+  min-width: 0;
+  padding: var(--spacing-24);
+  text-align: left;
+}
+
+.app-menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-inputs);
+  border: 1px solid var(--color-stone-border);
+  background: var(--color-pure-white);
+  color: var(--color-ink-black);
+  cursor: pointer;
+  font-size: 18px;
+}
+
+.app-overlay {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .app-sidebar {
+    position: fixed;
+    z-index: 60;
+    top: 66px;
+    bottom: 0;
+    left: 0;
+    overflow-y: auto;
+    transform: translateX(-100%);
+    transition: transform 0.18s ease;
+    background: var(--color-pure-white);
+  }
+
+  .app-sidebar.open {
+    transform: translateX(0);
+  }
+
+  .app-overlay.open {
+    display: block;
+    position: fixed;
+    inset: 66px 0 0 0;
+    z-index: 50;
+    background: rgba(12, 10, 9, 0.35);
+  }
+
+  .app-menu-btn {
+    display: inline-flex;
+  }
+
+  .app-main {
+    padding: var(--spacing-16);
+  }
+}
+
+.app-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-12);
+  padding: var(--spacing-12) var(--spacing-24);
+  background: var(--color-pure-white);
+  border-bottom: 1px solid var(--color-stone-border);
+  position: sticky;
+  top: 0;
+  z-index: 70;
+}
+
+.app-topbar-context {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.app-topbar-profile {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-body);
+  color: var(--color-ink-black);
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: var(--radius-buttons);
+}
+
+@media (max-width: 860px) {
+  .app-topbar {
+    padding: var(--spacing-12) var(--spacing-16);
+    gap: var(--spacing-8);
+  }
+
+  .app-topbar-context {
+    display: none;
+  }
+
+  .app-topbar-profile {
+    max-width: 110px;
+    font-size: 12px;
+  }
+}

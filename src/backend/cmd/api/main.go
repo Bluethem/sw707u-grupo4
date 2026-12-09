@@ -20,9 +20,12 @@ import (
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
+	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/config"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/secrets"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/webhooks"
 	"github.com/jackc/pgx/v5/pgxpool"
 	redislib "github.com/redis/go-redis/v9"
 )
@@ -113,6 +116,21 @@ func run() error {
 	firmaResolver := &firma.TenantResolver{Repo: credsRepo, Fallback: firmaFallback}
 	credencialesSvc := &factapp.CredencialesSunat{Repo: credsRepo, AllowProduction: cfg.SunatAllowProduction}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
+	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
+	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
+	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
+	plataformaRepo := postgres.NewPlataformaRepository(pool)
+	auditoriaPlataformaRepo := postgres.NewAuditoriaPlataformaRepository(pool)
+	webhookSvc := webhooks.NewService(postgres.NewWebhookRepository(pool), postgres.NewComprobanteQuery(pool))
+
+	var notificacionesSvc *notificaciones.Service
+	if cfg.EmailEnabled {
+		notificacionesSvc = notificaciones.NewService(
+			postgres.NewEmailOutboxRepository(pool),
+			postgres.NewInvitacionRepository(pool),
+			cfg.FrontendPublicURL,
+		)
+	}
 
 	uow := postgres.NewUnitOfWork(pool)
 	comprobantes := postgres.NewComprobante()
@@ -159,10 +177,20 @@ func run() error {
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc, CORSOrigins: cfg.CORSOrigins,
-		Credenciales:    credencialesSvc,
-		APIKeys:         apiKeysRepo,
-		RateLimiter:     redisadapter.NewRedisLimiter(redisClient),
-		RateLimitPerMin: cfg.RateLimitPerMin, PublicRateLimitPerMin: cfg.PublicRateLimitPerMin,
+		Credenciales:        credencialesSvc,
+		APIKeys:             apiKeysRepo,
+		Solicitudes:         solicitudesSvc,
+		SolicitudesUsuario:  solicitudesUsuarioRepo,
+		Empresas:            empresas,
+		PlatformAdmins:      platformAdminsRepo,
+		Plataforma:          plataformaRepo,
+		AuditoriaPlataforma: auditoriaPlataformaRepo,
+		Webhooks:            webhookSvc,
+		Notificaciones:      notificacionesSvc,
+		Uso:                 redisadapter.NewUsoStore(redisClient),
+		Metrics:             postgres.NewMetricsRepository(pool),
+		RateLimiter:         redisadapter.NewRedisLimiter(redisClient),
+		RateLimitPerMin:     cfg.RateLimitPerMin, PublicRateLimitPerMin: cfg.PublicRateLimitPerMin,
 		LoginRateLimitPerMin: cfg.LoginRateLimitPerMin,
 	})
 

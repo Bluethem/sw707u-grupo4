@@ -44,6 +44,12 @@ func TestUp(t *testing.T) {
 		"empresa_sunat_credenciales",
 		"api_keys",
 		"blobs",
+		"solicitudes_acceso",
+		"platform_admins",
+		"email_outbox",
+		"invitaciones",
+		"webhook_entregas",
+		"auditoria_plataforma",
 	}
 	for _, table := range tables {
 		var exists bool

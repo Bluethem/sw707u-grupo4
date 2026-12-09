@@ -118,6 +118,17 @@ type OutboxPublisher interface {
 	RequeueEnvio(ctx context.Context, tx Tx, comprobanteID string) error
 }
 
+const (
+	WebhookComprobanteAceptado  = "comprobante.aceptado"
+	WebhookComprobanteRechazado = "comprobante.rechazado"
+	WebhookComprobanteObservado = "comprobante.observado"
+	WebhookComprobanteAnulado   = "comprobante.anulado"
+)
+
+type WebhookPublisher interface {
+	EncolarEstadoComprobante(ctx context.Context, empresaID, comprobanteID, evento string) error
+}
+
 type BoletaInformable struct {
 	ID     string
 	Estado domain.EstadoComprobante

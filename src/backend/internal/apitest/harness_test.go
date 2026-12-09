@@ -23,7 +23,13 @@ import (
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
+	plataformaapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/app"
+	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
+	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/webhooks"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	redislib "github.com/redis/go-redis/v9"
 )
@@ -58,6 +64,12 @@ type seedData struct {
 	Token         string
 }
 
+type platformSeed struct {
+	Email    string
+	Password string
+	Token    string
+}
+
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	databaseURL := os.Getenv("DATABASE_URL")
@@ -87,7 +99,8 @@ func newHarness(t *testing.T) *harness {
 			auditoria, outbox_envios, resumen_comprobantes, resumenes_diarios,
 			comprobante_lineas, comprobantes, stock_movimientos,
 			productos_stock, productos, series_correlativos, clientes, usuarios,
-			config_catalogo, empresas
+			config_catalogo, empresas, solicitudes_acceso, platform_admins,
+			email_outbox, invitaciones, webhook_entregas, auditoria_plataforma
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("limpiar Postgres: %v", err)
 	}
@@ -131,7 +144,7 @@ func newHarness(t *testing.T) *harness {
 	emisor := &factapp.Emisor{
 		UoW: uow, Stock: postgres.NewStock(),
 		Productos: postgres.NewProductoEmisionConsulta(pool),
-		Series: postgres.NewSeries(), Comps: comprobantes, Outbox: postgres.NewOutbox(),
+		Series:    postgres.NewSeries(), Comps: comprobantes, Outbox: postgres.NewOutbox(),
 		Firma: firma.Fake{}, PDF: pdf.Fake{}, Storage: blobStore,
 		Empresas: harnessEmpresaReader{repo: empresas},
 	}
@@ -151,10 +164,36 @@ func newHarness(t *testing.T) *harness {
 	}
 	reporteRepo := postgres.NewReporteRepository(pool)
 	reporteSvc := &factapp.Reportes{Store: reporteRepo}
+	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
+	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
+	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
+	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
+	plataformaRepo := postgres.NewPlataformaRepository(pool)
+	auditoriaPlataformaRepo := postgres.NewAuditoriaPlataformaRepository(pool)
+	webhookSvc := webhooks.NewService(postgres.NewWebhookRepository(pool), postgres.NewComprobanteQuery(pool))
+	notificacionesSvc := notificaciones.NewService(
+		postgres.NewEmailOutboxRepository(pool),
+		postgres.NewInvitacionRepository(pool),
+		"http://localhost:3000",
+	)
 	server := httptest.NewServer(httpapi.NewAPIHandler(httpapi.Dependencies{
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc,
+		APIKeys:             apiKeysRepo,
+		Solicitudes:         solicitudesSvc,
+		SolicitudesUsuario:  solicitudesUsuarioRepo,
+		Empresas:            empresas,
+		PlatformAdmins:      platformAdminsRepo,
+		Plataforma:          plataformaRepo,
+		AuditoriaPlataforma: auditoriaPlataformaRepo,
+		Webhooks:            webhookSvc,
+		Notificaciones:      notificacionesSvc,
+		Uso:                 redisadapter.NewUsoStore(redisClient),
+		Metrics:             postgres.NewMetricsRepository(pool),
+		RateLimiter:         redisadapter.NewRedisLimiter(redisClient),
+		// Holgado: los tests de rate limit crean su propia key con límite 1.
+		RateLimitPerMin: 600,
 	}))
 	t.Cleanup(server.Close)
 
@@ -171,6 +210,7 @@ func (h *harness) newProcesadorEnvio(mode sunat.Mode) *factapp.ProcesadorEnvio {
 		Resumenes:    postgres.NewResumenRepository(h.pool),
 		Storage:      h.storage,
 		Sunat:        sunat.NewFake(mode),
+		Webhooks:     webhooks.NewService(postgres.NewWebhookRepository(h.pool), postgres.NewComprobanteQuery(h.pool)),
 		BatchSize:    10,
 		MaxIntentos:  5,
 		BackoffBase:  time.Second,
@@ -238,6 +278,84 @@ func (h *harness) SeedOtraEmpresaAdmin(t *testing.T) string {
 		t.Fatalf("crear sesion B: %v", err)
 	}
 	return token
+}
+
+// SeedAPIKey crea una API key real en la base y devuelve el valor en claro.
+func (h *harness) SeedAPIKey(
+	t *testing.T, empresaID string, scopes []string, rateLimitPerMin, dailyRequestLimit int,
+) string {
+	t.Helper()
+	key, hash, err := platformauth.GenerateAPIKey()
+	if err != nil {
+		t.Fatalf("generar api key: %v", err)
+	}
+	if _, err := postgres.NewAPIKeysRepository(h.pool).Crear(context.Background(), platformauth.APIKeyInfo{
+		ID:                uuid.NewString(),
+		EmpresaID:         empresaID,
+		Nombre:            "api-key-test",
+		KeyPrefix:         key[:8],
+		Scopes:            scopes,
+		RateLimitPerMin:   rateLimitPerMin,
+		DailyRequestLimit: dailyRequestLimit,
+		Activo:            true,
+	}, hash); err != nil {
+		t.Fatalf("crear api key: %v", err)
+	}
+	return key
+}
+
+// SeedUsuarioRol crea un usuario de tenant con el rol pedido y devuelve un
+// token de sesión real. Los superadmins ya no son usuarios de tenant.
+func (h *harness) SeedUsuarioRol(t *testing.T, empresaID string, rol gestiondomain.Rol) string {
+	t.Helper()
+	usuario, err := h.gestion.CrearUsuario(context.Background(), empresaID, gestionapp.CrearUsuarioInput{
+		Email: "rol-" + uuid.NewString() + "@empresa.test", Password: "Clave12345!",
+		Nombre: "Usuario " + string(rol), Rol: rol,
+	})
+	if err != nil {
+		t.Fatalf("seed usuario %s: %v", rol, err)
+	}
+	token, err := redisadapter.GenerateToken()
+	if err != nil {
+		t.Fatalf("generar token %s: %v", rol, err)
+	}
+	if err := h.sessions.Create(context.Background(), token, redisadapter.SessionData{
+		UserID: usuario.ID, EmpresaID: empresaID, Rol: string(usuario.Rol),
+	}); err != nil {
+		t.Fatalf("crear sesion %s: %v", rol, err)
+	}
+	return token
+}
+
+// SeedPlatformAdmin crea una identidad de plataforma y una sesión con scope
+// platform, sin empresa asociada.
+func (h *harness) SeedPlatformAdmin(t *testing.T) platformSeed {
+	t.Helper()
+	email := "platform-" + uuid.NewString() + "@flowfacture.local"
+	password := "Super123!"
+	hash, err := platformauth.HashPassword(password)
+	if err != nil {
+		t.Fatalf("hash superadmin: %v", err)
+	}
+	admin, err := postgres.NewPlatformAdminRepository(h.pool).Crear(
+		context.Background(), plataformadomain.Admin{
+			ID: uuid.NewString(), Email: email, PasswordHash: hash,
+			Nombre: "Superadmin E2E", Activo: true,
+		},
+	)
+	if err != nil {
+		t.Fatalf("crear superadmin: %v", err)
+	}
+	token, err := redisadapter.GenerateToken()
+	if err != nil {
+		t.Fatalf("generar token superadmin: %v", err)
+	}
+	if err := h.sessions.Create(context.Background(), token, redisadapter.SessionData{
+		UserID: admin.ID, Rol: platformauth.RolSuperadmin, Scope: "platform",
+	}); err != nil {
+		t.Fatalf("crear sesion superadmin: %v", err)
+	}
+	return platformSeed{Email: email, Password: password, Token: token}
 }
 
 func (h *harness) SeedEmisionReady(t *testing.T) seedData {

@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	corsAllowMethods = "GET, POST, PATCH, DELETE, OPTIONS"
+	corsAllowMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 	corsAllowHeaders = "Authorization, Content-Type, Idempotency-Key"
 )
 

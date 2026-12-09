@@ -75,6 +75,60 @@ docker compose -f docker-compose.yml -f docker-compose.sunat-sim.yml up --build
 | Administrador | `admin@flowfacture.local` | `Admin123!` |
 | Cajero | `cajero@flowfacture.local` | `Cajero123!` |
 
+### Solicitudes de acceso (empresas externas)
+
+El alta de una empresa externa se hace por solicitud y aprobación:
+
+1. La empresa entra a `http://localhost:3000/solicitar-acceso` y registra su RUC, razón social y responsable.
+2. Un `superadmin` aprueba en `/plataforma/solicitudes`. Al aprobar se crean la empresa, su administrador y las series `B001`/`F001`; la contraseña temporal se muestra una sola vez. La API key la crea después el usuario `desarrollador` del tenant.
+
+### Desarrolladores y equipo
+
+- **Desarrollador interno**: el admin lo crea en `/admin/usuarios` con rol `desarrollador`; recibe invitación/contraseña temporal y gestiona API keys.
+- **Desarrollador externo**: entra a `/solicitar-acceso` → pestaña “Soy desarrollador”, indica el RUC de la empresa y su correo. El **admin del tenant** aprueba en `/admin/solicitudes`. Al aprobar se crea el usuario y se muestra su contraseña temporal una vez.
+- **Cajero**: el admin lo crea en `/admin/usuarios` con rol `cajero`. Solo accede a Caja, Comprobantes y Mi cuenta.
+
+### Plataforma (superadmin)
+
+- `/plataforma/solicitudes`: aprobar/rechazar empresas.
+- `/plataforma/empresas`: listar tenants, ver conteos de usuarios/comprobantes, activar/desactivar (al desactivar se cierran sus sesiones).
+- `/plataforma/usuarios`: listar usuarios de todos los tenants, activar/desactivar y resetear contraseña. No expone productos, comprobantes ni API keys.
+- `/plataforma/auditoria`: registro de acciones del superadmin (aprobaciones, activaciones, resets).
+
+### Documentación y webhooks
+
+- `/developers/docs`: documentación autenticada con curl y TypeScript, errores, rate limits e idempotencia.
+- `GET /api/openapi.json`: especificación OpenAPI autenticada.
+- `/developers/webhooks`: URL, eventos (`aceptado`, `rechazado`, `observado`, `anulado`), secreto HMAC y log de entregas con reintentos.
+- Firma: `X-FlowFacture-Signature: t=<unix>,v1=<HMAC-SHA256(secret, t + "." + body)>`.
+
+Para crear el primer superadmin:
+
+```bash
+docker compose --profile tools run --rm \
+  -e SUPERADMIN_EMAIL=super@flowfacture.local \
+  -e SUPERADMIN_PASSWORD='Super123!' \
+  -e SUPERADMIN_NOMBRE=Superadmin \
+  superadmin
+```
+
+El comando es idempotente: si el correo ya existe, actualiza su contraseña y nombre como superadmin de plataforma. El superadmin **no pertenece a una empresa** y solo accede a `/plataforma` (solicitudes, empresas y usuarios); no opera caja, comprobantes ni catálogo de los tenants.
+
+### Correos e invitaciones (Resend)
+
+El backend envía correos transaccionales por la API HTTP de Resend. Configura en `.env`:
+
+```ini
+EMAIL_ENABLED=true
+RESEND_API_KEY=re_...
+EMAIL_FROM=FlowFacture <no-reply@tudominio.com>
+EMAIL_REPLY_TO=soporte@tudominio.com
+```
+
+`EMAIL_FROM` debe usar un dominio verificado en [resend.com/domains](https://resend.com/domains). El worker procesa `email_outbox` y reintenta con backoff.
+
+Las invitaciones se envían al crear usuarios (admin, cajero, desarrollador) y al aprobar una empresa. El enlace apunta a `/invitacion/{token}` y permite crear la contraseña una sola vez.
+
 ---
 
 ## Estructura del repositorio

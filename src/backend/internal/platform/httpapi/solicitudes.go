@@ -1,0 +1,131 @@
+package httpapi
+
+import (
+	"context"
+	"log"
+	"net/http"
+
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
+	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
+	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
+)
+
+func (a *API) crearSolicitudAcceso(w http.ResponseWriter, r *http.Request) {
+	if a.solicitudes == nil {
+		writeError(w, http.StatusInternalServerError, "error interno")
+		return
+	}
+	var input struct {
+		RUC         string `json:"ruc"`
+		RazonSocial string `json:"razon_social"`
+		AdminNombre string `json:"admin_nombre"`
+		AdminEmail  string `json:"admin_email"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	solicitud, err := a.solicitudes.Crear(r.Context(), plataformadomain.NuevaSolicitud{
+		RUC: input.RUC, RazonSocial: input.RazonSocial,
+		AdminNombre: input.AdminNombre, AdminEmail: input.AdminEmail,
+	})
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	a.notificarNuevaSolicitud(r.Context(), solicitud)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"id": solicitud.ID, "estado": solicitud.Estado,
+		"mensaje": "Solicitud recibida. Revisaremos los datos y te contactaremos.",
+	})
+}
+
+func (a *API) listarSolicitudesAcceso(w http.ResponseWriter, r *http.Request) {
+	if a.solicitudes == nil {
+		writeError(w, http.StatusInternalServerError, "error interno")
+		return
+	}
+	solicitudes, err := a.solicitudes.Listar(r.Context(), r.URL.Query().Get("estado"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, solicitudes)
+}
+
+func (a *API) aprobarSolicitudAcceso(w http.ResponseWriter, r *http.Request) {
+	if a.solicitudes == nil {
+		writeError(w, http.StatusInternalServerError, "error interno")
+		return
+	}
+	current, _ := platformauth.UserFromContext(r.Context())
+	credenciales, err := a.solicitudes.Aprobar(r.Context(), r.PathValue("id"), current.ID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	if a.notificaciones != nil {
+		if err := a.notificaciones.Invitar(r.Context(), notificaciones.InvitarParams{
+			EmpresaID: credenciales.EmpresaID, EmpresaNombre: credenciales.RazonSocial,
+			UsuarioID: credenciales.AdminID, Nombre: credenciales.AdminNombre,
+			Email: credenciales.AdminEmail, Rol: "administrador", ActorID: current.ID,
+		}); err != nil {
+			log.Printf("invitacion admin %s: %v", credenciales.AdminEmail, err)
+		}
+	}
+	a.auditarPlataforma(r.Context(), current, "solicitud.aprobar_empresa", "solicitud_acceso", r.PathValue("id"), map[string]any{
+		"empresa_id": credenciales.EmpresaID, "ruc": credenciales.RUC,
+	})
+	writeJSON(w, http.StatusOK, credenciales)
+}
+
+func (a *API) rechazarSolicitudAcceso(w http.ResponseWriter, r *http.Request) {
+	if a.solicitudes == nil {
+		writeError(w, http.StatusInternalServerError, "error interno")
+		return
+	}
+	var input struct {
+		Motivo string `json:"motivo"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	current, _ := platformauth.UserFromContext(r.Context())
+	solicitud, err := a.solicitudes.Rechazar(r.Context(), r.PathValue("id"), current.ID, input.Motivo)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	if a.notificaciones != nil {
+		if err := a.notificaciones.NotificarRechazo(r.Context(), notificaciones.SolicitudNotificacion{
+			ID: solicitud.ID, RazonSocial: solicitud.RazonSocial,
+			RUC: solicitud.RUC, AdminNombre: solicitud.AdminNombre, AdminEmail: solicitud.AdminEmail,
+		}, solicitud.MotivoRechazo); err != nil {
+			log.Printf("notificar rechazo %s: %v", solicitud.AdminEmail, err)
+		}
+	}
+	a.auditarPlataforma(r.Context(), current, "solicitud.rechazar_empresa", "solicitud_acceso", solicitud.ID, map[string]any{
+		"motivo": solicitud.MotivoRechazo,
+	})
+	writeJSON(w, http.StatusOK, solicitud)
+}
+
+func (a *API) notificarNuevaSolicitud(ctx context.Context, solicitud plataformadomain.Solicitud) {
+	if a.notificaciones == nil || a.platformAdmins == nil {
+		return
+	}
+	admins, err := a.platformAdmins.ListarActivos(ctx)
+	if err != nil {
+		log.Printf("notificar solicitud: listar superadmins: %v", err)
+		return
+	}
+	destinos := make([]string, 0, len(admins))
+	for _, admin := range admins {
+		destinos = append(destinos, admin.Email)
+	}
+	if err := a.notificaciones.NotificarSolicitud(ctx, notificaciones.SolicitudNotificacion{
+		ID: solicitud.ID, RazonSocial: solicitud.RazonSocial, RUC: solicitud.RUC,
+		AdminNombre: solicitud.AdminNombre, AdminEmail: solicitud.AdminEmail,
+	}, destinos); err != nil {
+		log.Printf("notificar solicitud %s: %v", solicitud.ID, err)
+	}
+}

@@ -41,8 +41,11 @@ func ValidarIdentificacion(tipo TipoComprobante, total decimal.Decimal, c *Datos
 }
 
 func ValidarRUC(ruc string) error {
-	if len(ruc) != 11 || !soloDigitos(ruc) {
-		return ErrRUCInvalido
+	if len(ruc) != 11 {
+		return fmt.Errorf("%w: debe tener 11 digitos", ErrRUCInvalido)
+	}
+	if !soloDigitos(ruc) {
+		return fmt.Errorf("%w: solo se permiten digitos", ErrRUCInvalido)
 	}
 	factors := []int{5, 4, 3, 2, 7, 6, 5, 4, 3, 2}
 	sum := 0
@@ -57,7 +60,7 @@ func ValidarRUC(ruc string) error {
 		dig = 1
 	}
 	if dig != int(ruc[10]-'0') {
-		return ErrRUCInvalido
+		return fmt.Errorf("%w: el digito verificador no coincide", ErrRUCInvalido)
 	}
 	return nil
 }

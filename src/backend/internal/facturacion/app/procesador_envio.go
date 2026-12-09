@@ -23,6 +23,7 @@ type ProcesadorEnvio struct {
 	// Documentos (opcional) regenera y firma el XML desde la base de datos
 	// cuando no está en el storage. Sin él, un XML faltante falla el trabajo.
 	Documentos  *Documentos
+	Webhooks    ports.WebhookPublisher
 	BatchSize   int
 	MaxIntentos int
 	BackoffBase time.Duration
@@ -117,12 +118,14 @@ func (p *ProcesadorEnvio) procesarEnvioComprobante(ctx context.Context, job port
 		if err := p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoAceptado); err != nil {
 			return err
 		}
+		p.emitirWebhook(ctx, c.EmpresaID, c.ID, ports.WebhookComprobanteAceptado)
 		return p.Outbox.Complete(ctx, job.ID)
 	}
 
 	if err := p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoRechazado); err != nil {
 		return err
 	}
+	p.emitirWebhook(ctx, c.EmpresaID, c.ID, ports.WebhookComprobanteRechazado)
 	return p.Outbox.Complete(ctx, job.ID)
 }
 
@@ -168,6 +171,13 @@ func (p *ProcesadorEnvio) procesarResumenDiario(ctx context.Context, job ports.O
 			if err := p.Comprobantes.UpdateEstado(ctx, item.ComprobanteID, nuevo); err != nil {
 				return err
 			}
+			evento := ports.WebhookComprobanteAceptado
+			if item.Anulado {
+				evento = ports.WebhookComprobanteAnulado
+			}
+			if comp, err := p.Comprobantes.GetByComprobanteID(ctx, item.ComprobanteID); err == nil && comp != nil {
+				p.emitirWebhook(ctx, comp.EmpresaID, comp.ID, evento)
+			}
 		}
 		return p.Outbox.Complete(ctx, job.ID)
 	}
@@ -200,6 +210,7 @@ func (p *ProcesadorEnvio) procesarBajaFactura(ctx context.Context, job ports.Out
 		if err := p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoAnulada); err != nil {
 			return err
 		}
+		p.emitirWebhook(ctx, c.EmpresaID, c.ID, ports.WebhookComprobanteAnulado)
 		return p.Outbox.Complete(ctx, job.ID)
 	}
 
@@ -271,6 +282,15 @@ func (p *ProcesadorEnvio) now() time.Time {
 		return p.Now()
 	}
 	return time.Now()
+}
+
+func (p *ProcesadorEnvio) emitirWebhook(ctx context.Context, empresaID, comprobanteID, evento string) {
+	if p.Webhooks == nil {
+		return
+	}
+	if err := p.Webhooks.EncolarEstadoComprobante(ctx, empresaID, comprobanteID, evento); err != nil {
+		log.Printf("worker: webhook %s %s: %v", comprobanteID, evento, err)
+	}
 }
 
 func (p *ProcesadorEnvio) gateway(ctx context.Context, empresaID string) (ports.SunatGateway, error) {

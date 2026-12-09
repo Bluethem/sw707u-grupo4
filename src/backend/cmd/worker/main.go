@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -13,12 +14,15 @@ import (
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres/migrate"
 	redisadapter "github.com/Bluethem/sw707u-grupo4/src/backend/adapters/redis"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/resend"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/storage"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/sunat"
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/config"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/secrets"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/webhooks"
 	"github.com/jackc/pgx/v5/pgxpool"
 	redislib "github.com/redis/go-redis/v9"
 )
@@ -129,6 +133,8 @@ func run() error {
 		},
 	}
 
+	webhookRepo := postgres.NewWebhookRepository(pool)
+	webhookSvc := webhooks.NewService(webhookRepo, postgres.NewComprobanteQuery(pool))
 	procesador := &factapp.ProcesadorEnvio{
 		Outbox:       postgres.NewOutboxConsumer(pool),
 		Comprobantes: postgres.NewComprobanteQuery(pool),
@@ -137,9 +143,29 @@ func run() error {
 		Documentos:   documentos,
 		Sunat:        sel.Gateway,
 		SunatFor:     sunatResolver,
+		Webhooks:     webhookSvc,
 		BatchSize:    cfg.WorkerBatchSize,
 		MaxIntentos:  cfg.WorkerMaxIntentos,
 		BackoffBase:  cfg.WorkerBackoffBase,
+	}
+	webhookProcessor := &webhooks.Processor{
+		Repo: webhookRepo, HTTP: &http.Client{Timeout: 10 * time.Second},
+		BatchSize: cfg.WorkerBatchSize, MaxIntentos: cfg.WorkerMaxIntentos,
+		BackoffBase: cfg.WorkerBackoffBase,
+	}
+
+	var emailProcessor *notificaciones.Processor
+	if cfg.EmailEnabled {
+		emailProcessor = &notificaciones.Processor{
+			Outbox:      postgres.NewEmailOutboxRepository(pool),
+			Sender:      resend.NewClient(cfg.ResendAPIKey, cfg.EmailFrom, cfg.EmailReplyTo),
+			BatchSize:   cfg.WorkerBatchSize,
+			MaxIntentos: cfg.EmailMaxIntentos,
+			BackoffBase: cfg.EmailBackoffBase,
+		}
+		log.Printf("email habilitado (from=%s)", cfg.EmailFrom)
+	} else {
+		log.Printf("email deshabilitado (EMAIL_ENABLED=false)")
 	}
 
 	runCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -158,6 +184,14 @@ func run() error {
 		if !cfg.WorkerPaused {
 			if err := procesador.RunOnce(runCtx); err != nil {
 				log.Printf("worker run once: %v", err)
+			}
+			if emailProcessor != nil {
+				if err := emailProcessor.RunOnce(runCtx); err != nil {
+					log.Printf("worker email run once: %v", err)
+				}
+			}
+			if err := webhookProcessor.RunOnce(runCtx); err != nil {
+				log.Printf("worker webhook run once: %v", err)
 			}
 		}
 		select {

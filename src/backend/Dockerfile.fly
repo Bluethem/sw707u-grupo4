@@ -7,6 +7,7 @@ RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api \
  && CGO_ENABLED=0 go build -o /out/worker ./cmd/worker \
  && CGO_ENABLED=0 go build -o /out/seed ./cmd/seed \
  && CGO_ENABLED=0 go build -o /out/tenant ./cmd/tenant \
+ && CGO_ENABLED=0 go build -o /out/superadmin ./cmd/superadmin \
  && CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate
 
 FROM alpine:3.20
@@ -16,6 +17,7 @@ COPY --from=build /out/api /app/api
 COPY --from=build /out/worker /app/worker
 COPY --from=build /out/seed /app/seed
 COPY --from=build /out/tenant /app/tenant
+COPY --from=build /out/superadmin /app/superadmin
 COPY --from=build /out/migrate /app/migrate
 COPY src/backend/start.sh /app/start.sh
 RUN chmod +x /app/start.sh

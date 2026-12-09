@@ -1,15 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
-import { PASSWORD_MIN, ROL_LABEL, type RolUsuario, type UsuarioItem } from "@/lib/usuarios";
-
-type MeResponse = {
-  usuario: UsuarioItem;
-  empresa: { razon_social: string; ruc: string };
-  rol: RolUsuario;
-};
+import { PASSWORD_MIN, ROL_LABEL, type UsuarioItem } from "@/lib/usuarios";
+import { AuthErrorPanel } from "@/components/shell/AuthErrorPanel";
+import { useAuth, type MeResponse } from "@/components/shell/AuthProvider";
 
 const tituloStyle: React.CSSProperties = {
   margin: 0,
@@ -53,17 +49,15 @@ function mensaje(err: unknown): string {
 }
 
 export function MiCuenta() {
-  const [me, setMe] = useState<MeResponse | null>(null);
-  const [cargaError, setCargaError] = useState<string | undefined>();
+  const { me, loading, error, refresh, updateUsuario } = useAuth();
 
-  useEffect(() => {
-    apiFetch<MeResponse>("/api/v1/auth/me")
-      .then(setMe)
-      .catch((err) => setCargaError(mensaje(err)));
-  }, []);
-
-  if (cargaError) return <AvisoLinea aviso={{ tipo: "error", texto: cargaError }} />;
-  if (!me) return <p style={ayudaStyle}>Cargando…</p>;
+  if (loading) return <p style={ayudaStyle}>Cargando…</p>;
+  if (!me) {
+    if (error && error.status !== 401) {
+      return <AuthErrorPanel error={error} onRetry={() => void refresh()} />;
+    }
+    return null;
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-16)", maxWidth: "640px" }}>
@@ -71,7 +65,7 @@ export function MiCuenta() {
         <h1 style={tituloStyle}>Mi cuenta</h1>
         <p style={ayudaStyle}>Tus datos de acceso a FlowFacture.</p>
       </div>
-      <DatosPerfil me={me} onNombre={(usuario) => setMe({ ...me, usuario })} />
+      <DatosPerfil me={me} onNombre={updateUsuario} />
       <CambiarPassword />
     </div>
   );
@@ -120,17 +114,29 @@ function DatosPerfil({ me, onNombre }: { me: MeResponse; onNombre: (u: UsuarioIt
             <span style={datoLabelStyle}>Rol</span>
             <span>{ROL_LABEL[me.rol] ?? me.rol}</span>
           </div>
-          <div style={datoStyle}>
-            <span style={datoLabelStyle}>Empresa</span>
-            <span>
-              {me.empresa.razon_social} · RUC {me.empresa.ruc}
-            </span>
-          </div>
+          {me.empresa ? (
+            <div style={datoStyle}>
+              <span style={datoLabelStyle}>{me.rol === "desarrollador" ? "Organización" : "Empresa"}</span>
+              <span>
+                {me.empresa.razon_social}
+                {me.rol === "desarrollador" ? "" : ` · RUC ${me.empresa.ruc}`}
+              </span>
+            </div>
+          ) : (
+            <div style={datoStyle}>
+              <span style={datoLabelStyle}>Cuenta</span>
+              <span>Plataforma</span>
+            </div>
+          )}
         </div>
         <p style={ayudaStyle}>
           {me.rol === "administrador"
             ? "Tu correo se cambia desde Usuarios. Tu propio rol no lo puedes cambiar: debe hacerlo otro administrador."
-            : "El correo y el rol solo los puede cambiar un administrador."}
+            : me.rol === "desarrollador"
+              ? "Tu usuario pertenece a esta organización. Las API keys emiten con el RUC y las credenciales SUNAT de la empresa, no con datos personales."
+              : me.rol === "superadmin"
+                ? "Cuenta de plataforma: no pertenece a una empresa. Administra tenants, usuarios y solicitudes desde el menú Plataforma."
+                : "El correo y el rol solo los puede cambiar un administrador."}
         </p>
         <AvisoLinea aviso={aviso} />
         <div>

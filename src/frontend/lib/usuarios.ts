@@ -1,4 +1,4 @@
-export type RolUsuario = "administrador" | "cajero";
+export type RolUsuario = "administrador" | "cajero" | "desarrollador" | "superadmin";
 
 export type UsuarioItem = {
   id: string;
@@ -13,6 +13,8 @@ export type UsuarioItem = {
 export const ROL_LABEL: Record<RolUsuario, string> = {
   administrador: "Administrador",
   cajero: "Cajero",
+  desarrollador: "Desarrollador",
+  superadmin: "Superadmin",
 };
 
 /** Contraseña temporal legible: sin caracteres que se confunden (0/O, 1/l/I). */

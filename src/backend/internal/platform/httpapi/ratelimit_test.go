@@ -85,6 +85,53 @@ func TestLimitByEmpresa_UsesEmpresaKey(t *testing.T) {
 	}
 }
 
+func TestLimitByUsuario_UsesUserKey(t *testing.T) {
+	limiter := &fakeHTTPLimiter{allowed: true}
+	api := &API{rateLimiter: limiter}
+	h := api.limitByUsuario("api", 10, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	req = req.WithContext(platformauth.WithUser(req.Context(), platformauth.User{
+		ID: "u-7", EmpresaID: "emp-42", Rol: "administrador",
+	}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if !strings.Contains(limiter.key, "usuario:u-7") {
+		t.Fatalf("key=%q should include usuario", limiter.key)
+	}
+}
+
+func TestSessionSinLimite_NoInvocaLimiter(t *testing.T) {
+	limiter := &fakeHTTPLimiter{allowed: false}
+	api := &API{rateLimiter: limiter}
+	authOnly := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(platformauth.WithUser(r.Context(), platformauth.User{
+				ID: "u1", EmpresaID: "emp-1", Rol: platformauth.RolAdministrador,
+			})))
+		})
+	}
+	llamado := false
+	h := api.sessionSinLimite(authOnly, []string{platformauth.RolAdministrador},
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			llamado = true
+			w.WriteHeader(http.StatusNoContent)
+		}))
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil))
+
+	if !llamado || rec.Code != http.StatusNoContent {
+		t.Fatalf("llamado=%v status=%d", llamado, rec.Code)
+	}
+	if limiter.calls != 0 {
+		t.Fatalf("limiter.calls=%d want 0", limiter.calls)
+	}
+}
+
 func TestLimit_NilLimiterPassesThrough(t *testing.T) {
 	api := &API{}
 	h := api.limitByIP("login", 10, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
