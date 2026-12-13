@@ -242,10 +242,13 @@ func (c *ConsultaRUC) registrar(ctx context.Context, id, origen string, err erro
 	}
 	var q string
 	var args []any
+	// Consumo = consultas que el proveedor atendió (encontradas o no). Un error
+	// (token inválido, cuota, red, caída del proveedor) se cuenta aparte y no
+	// gasta nuestro límite diario/mensual.
 	if fallo == 0 {
 		q, args = `UPDATE ruc_proveedores SET consultas = consultas + 1, ultimo_uso = now() WHERE id = $1`, []any{id}
 	} else {
-		q, args = `UPDATE ruc_proveedores SET consultas = consultas + 1, errores = errores + 1, ultimo_uso = now(),
+		q, args = `UPDATE ruc_proveedores SET errores = errores + 1, ultimo_uso = now(),
 		             ultimo_error = $2, ultimo_error_en = now() WHERE id = $1`, []any{id, truncar(err.Error(), 300)}
 	}
 	if _, e := c.pool.Exec(ctx, q, args...); e != nil {
@@ -287,9 +290,9 @@ func (c *ConsultaRUC) Uso(ctx context.Context, dias int) ([]UsoDiario, error) {
 func (c *ConsultaRUC) cargar(ctx context.Context, soloActivos bool) ([]proveedorCargado, error) {
 	rows, err := c.pool.Query(ctx, `
 		SELECT p.id, p.token_enc, p.limite_diario, p.cupo_mensual,
-		       COALESCE((SELECT sum(u.consultas) FROM ruc_proveedor_uso u
+		       COALESCE((SELECT sum(u.exitos + u.no_encontrados) FROM ruc_proveedor_uso u
 		                 WHERE u.proveedor = p.id AND u.dia = `+diaLima+`), 0),
-		       COALESCE((SELECT sum(u.consultas) FROM ruc_proveedor_uso u
+		       COALESCE((SELECT sum(u.exitos + u.no_encontrados) FROM ruc_proveedor_uso u
 		                 WHERE u.proveedor = p.id AND u.dia >= date_trunc('month', `+diaLima+`)::date), 0)
 		FROM ruc_proveedores p
 		WHERE NOT $1 OR p.activo ORDER BY p.prioridad, p.id`, soloActivos)
@@ -330,9 +333,9 @@ func (c *ConsultaRUC) Listar(ctx context.Context) ([]ProveedorRUC, error) {
 	rows, err := c.pool.Query(ctx, `
 		SELECT p.id, p.activo, p.prioridad, p.token_enc IS NOT NULL, p.token_final, p.consultas, p.errores,
 		       p.ultimo_uso, p.ultimo_error, p.ultimo_error_en, p.actualizado_en, p.actualizado_por,
-		       COALESCE((SELECT sum(u.consultas) FROM ruc_proveedor_uso u
+		       COALESCE((SELECT sum(u.exitos + u.no_encontrados) FROM ruc_proveedor_uso u
 		                 WHERE u.proveedor = p.id AND u.dia = `+diaLima+`), 0),
-		       COALESCE((SELECT sum(u.consultas) FROM ruc_proveedor_uso u
+		       COALESCE((SELECT sum(u.exitos + u.no_encontrados) FROM ruc_proveedor_uso u
 		                 WHERE u.proveedor = p.id AND u.dia >= date_trunc('month', `+diaLima+`)::date), 0),
 		       p.cupo_mensual, p.limite_diario,
 		       p.cupo_reportado_total, p.cupo_reportado_restante, p.cupo_reportado_en, p.cupo_reportado_fuente,
