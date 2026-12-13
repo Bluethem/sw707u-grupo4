@@ -5,6 +5,7 @@ import { Button, Card, Input } from "@/components/ui";
 import { tdStyle, thStyle, selectFieldStyle } from "@/components/admin/table-styles";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { VerificacionRUC } from "@/lib/solicitudes";
+import { PadronCarga } from "./PadronCarga";
 
 type Proveedor = {
   id: string;
@@ -168,8 +169,9 @@ export function ConsultaRUCPanel() {
           <p style={{ margin: 0, color: "var(--color-error-text)" }}>Sin padrón importado.</p>
         )}
         <p style={{ ...ayuda, marginTop: 4 }}>
-          Solo trae estado y condición. Se actualiza con <code>go run ./cmd/padron-ruc -descargar</code> (conviene a diario).
+          Es un archivo que publica SUNAT con todos los RUC; solo trae estado y condición. Conviene actualizarlo a diario.
         </p>
+        <PadronCarga onTerminado={() => void load()} />
       </Card>
 
       <Card style={{ padding: "var(--spacing-16)", boxShadow: "none", marginBottom: "var(--spacing-16)" }}>

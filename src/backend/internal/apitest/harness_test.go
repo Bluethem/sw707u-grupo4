@@ -59,6 +59,7 @@ type harness struct {
 	documentos *factapp.Documentos
 	// consultaRUC permite apuntar los proveedores RUC a servidores de prueba.
 	consultaRUC *postgres.ConsultaRUC
+	padronCarga *postgres.PadronCarga
 }
 
 type seedData struct {
@@ -200,7 +201,10 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatalf("cifrador de prueba: %v", err)
 	}
-	consultaRUC := postgres.NewConsultaRUC(pool, testCipher, postgres.NewPadronRUC(pool))
+	padronRUC := postgres.NewPadronRUC(pool)
+	consultaRUC := postgres.NewConsultaRUC(pool, testCipher, padronRUC)
+	padronCarga := postgres.NewPadronCarga(pool)
+	padronCarga.AlTerminar = padronRUC.Olvidar
 	consultaRUC.BaseURLs = map[string]string{}
 	solicitudesSvc.RUC = consultaRUC
 	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
@@ -221,6 +225,7 @@ func newHarness(t *testing.T) *harness {
 		ConsultaRUC:         consultaRUC,
 		Catalogos:           postgres.NewCatalogosPlataforma(pool),
 		Perfiles:            postgres.NewPerfilesRepository(pool),
+		PadronCarga:         padronCarga,
 		APIKeys:             apiKeysRepo,
 		Solicitudes:         solicitudesSvc,
 		SolicitudesUsuario:  solicitudesUsuarioRepo,
@@ -240,7 +245,7 @@ func newHarness(t *testing.T) *harness {
 
 	return &harness{
 		server: server, pool: pool, redis: redisClient, storage: blobStore, gestion: gestion,
-		usuarios: usuarios, sessions: sessions, documentos: documentosSvc, consultaRUC: consultaRUC,
+		usuarios: usuarios, sessions: sessions, documentos: documentosSvc, consultaRUC: consultaRUC, padronCarga: padronCarga,
 	}
 }
 

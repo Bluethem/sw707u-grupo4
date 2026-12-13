@@ -53,6 +53,13 @@ func (p *PadronRUC) Consultar(ctx context.Context, ruc string) (plataformadomain
 }
 
 // estado indica si hay padrón cargado; se revisa como mucho cada 5 minutos.
+// Olvidar descarta el estado en caché (tras importar un padrón nuevo).
+func (p *PadronRUC) Olvidar() {
+	p.mu.Lock()
+	p.revisado = time.Time{}
+	p.mu.Unlock()
+}
+
 func (p *PadronRUC) estado(ctx context.Context) (bool, time.Time, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

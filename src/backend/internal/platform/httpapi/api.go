@@ -53,6 +53,8 @@ type Dependencies struct {
 	Catalogos *postgres.CatalogosPlataforma
 	// Perfiles: foto y preferencias de cada persona.
 	Perfiles *postgres.PerfilesRepository
+	// PadronCarga: actualización del padrón de SUNAT desde la web.
+	PadronCarga *postgres.PadronCarga
 	// DatosPersonales atiende los derechos ARCO de los clientes (Ley 29733).
 	DatosPersonales DatosPersonalesStore
 	Credenciales    *factapp.CredencialesSunat
@@ -97,6 +99,7 @@ type API struct {
 	consultaRUC         ConsultaRUCAdmin
 	catalogos           *postgres.CatalogosPlataforma
 	perfiles            *postgres.PerfilesRepository
+	padronCarga         *postgres.PadronCarga
 	credenciales        *factapp.CredencialesSunat
 	apiKeys             APIKeysStore
 	solicitudes         *plataformaapp.Service
@@ -127,6 +130,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		consultaRUC:         deps.ConsultaRUC,
 		catalogos:           deps.Catalogos,
 		perfiles:            deps.Perfiles,
+		padronCarga:         deps.PadronCarga,
 		apiKeys:             deps.APIKeys,
 		solicitudes:         deps.Solicitudes,
 		solicitudesUsuario:  deps.SolicitudesUsuario,
@@ -283,6 +287,9 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/plataforma/consulta-ruc", session(consultaRUC...)(api.obtenerConsultaRUC))
 	mux.Handle("PATCH /api/v1/plataforma/consulta-ruc/proveedores/{id}", session(consultaRUC...)(api.actualizarProveedorRUC))
 	mux.Handle("POST /api/v1/plataforma/consulta-ruc/probar", session(consultaRUC...)(api.probarConsultaRUC))
+	mux.Handle("GET /api/v1/plataforma/padron", sinLimite(consultaRUC...)(api.estadoPadronCarga))
+	mux.Handle("POST /api/v1/plataforma/padron/descargar", session(consultaRUC...)(api.descargarPadron))
+	mux.Handle("POST /api/v1/plataforma/padron/subir", session(consultaRUC...)(api.subirPadron))
 	mux.Handle("POST /api/v1/plataforma/solicitudes/{id}/verificacion-ruc", session(superadmins...)(api.verificarRUCManual))
 
 	// Solicitudes de desarrollador: las gestiona el admin del tenant.
