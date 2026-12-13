@@ -109,6 +109,23 @@ func newHarness(t *testing.T) *harness {
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("limpiar Postgres: %v", err)
 	}
+	// Catálogos SUNAT y parámetros vuelven a su estado inicial.
+	if _, err := pool.Exec(ctx, `
+		DELETE FROM catalogo_sunat WHERE NOT oficial;
+		UPDATE catalogo_sunat SET
+		  habilitado = (catalogo = '03' AND codigo IN ('NIU','ZZ','KGM','LTR','MTR','BX'))
+		            OR (catalogo = '07' AND codigo IN ('10','20','30'));
+		UPDATE parametros_plataforma SET valor = CASE clave
+		  WHEN 'empresas.max_cajeros_default' THEN '5'
+		  WHEN 'catalogo.precio_minimo_default' THEN '0.01'
+		  WHEN 'catalogo.carga_max_filas_default' THEN '500'
+		  WHEN 'catalogo.carga_max_filas_tope' THEN '2000'
+		  WHEN 'catalogo.carga_max_mb_default' THEN '2'
+		  WHEN 'catalogo.carga_max_mb_tope' THEN '20'
+		  WHEN 'consulta_ruc.timeout_segundos' THEN '10'
+		  ELSE valor END`); err != nil {
+		t.Fatalf("restablecer catálogos: %v", err)
+	}
 	if _, err := pool.Exec(ctx, `
 		UPDATE ruc_proveedores SET activo = false, token_enc = NULL, token_final = '',
 		  consultas = 0, errores = 0, ultimo_uso = NULL, ultimo_error = '', ultimo_error_en = NULL,
@@ -202,6 +219,7 @@ func newHarness(t *testing.T) *harness {
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc,
 		DatosPersonales:     postgres.NewDatosPersonalesRepository(pool),
 		ConsultaRUC:         consultaRUC,
+		Catalogos:           postgres.NewCatalogosPlataforma(pool),
 		APIKeys:             apiKeysRepo,
 		Solicitudes:         solicitudesSvc,
 		SolicitudesUsuario:  solicitudesUsuarioRepo,

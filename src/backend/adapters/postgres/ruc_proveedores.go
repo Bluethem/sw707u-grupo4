@@ -189,7 +189,10 @@ func (c *ConsultaRUC) consultarCon(ctx context.Context, p proveedorCargado, ruc,
 	if err != nil {
 		return plataformadomain.VerificacionRUC{}, err
 	}
-	r, err := cliente.Consultar(ctx, ruc)
+	espera := time.Duration(parametroEntero(ctx, c.pool, "consulta_ruc.timeout_segundos", 10)) * time.Second
+	ctxConsulta, cancelar := context.WithTimeout(ctx, espera)
+	r, err := cliente.Consultar(ctxConsulta, ruc)
+	cancelar()
 	if errors.Is(err, consultaruc.ErrNoAplica) {
 		return plataformadomain.VerificacionRUC{}, err
 	}

@@ -11,3 +11,7 @@ export type ConfigCatalogo = {
 
 export const UNIDADES_SUNAT = ["NIU", "ZZ", "KGM", "LTR", "MTR", "BX"] as const;
 export const AFECTACIONES_IGV = ["gravado", "exonerado", "inafecto"] as const;
+
+/** Códigos que la plataforma habilita en los catálogos SUNAT (03 y 07). */
+export type OpcionCatalogo = { codigo: string; descripcion: string; valor: string };
+export type CatalogosHabilitados = { unidades: OpcionCatalogo[]; afectaciones: OpcionCatalogo[] };

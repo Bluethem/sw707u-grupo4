@@ -186,6 +186,7 @@ func run() error {
 		Solicitudes:         solicitudesSvc,
 		FrontendURL:         cfg.FrontendPublicURL,
 		ConsultaRUC:         consultaRUC,
+		Catalogos:           postgres.NewCatalogosPlataforma(pool),
 		SolicitudesUsuario:  solicitudesUsuarioRepo,
 		Empresas:            empresas,
 		PlatformAdmins:      platformAdminsRepo,

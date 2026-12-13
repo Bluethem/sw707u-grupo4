@@ -74,6 +74,8 @@ function seccionesPara(rol: RolUsuario | null): Seccion[] {
             { href: "/plataforma/consulta-ruc", label: "Consulta RUC" },
             { href: "/plataforma/empresas", label: "Empresas" },
             { href: "/plataforma/usuarios", label: "Usuarios" },
+            { href: "/plataforma/catalogos", label: "Catálogos SUNAT" },
+            { href: "/plataforma/parametros", label: "Parámetros" },
             { href: "/plataforma/auditoria", label: "Auditoría" },
           ],
         },

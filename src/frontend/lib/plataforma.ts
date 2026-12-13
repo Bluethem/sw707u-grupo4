@@ -5,6 +5,9 @@ export type EmpresaResumen = {
   activa: boolean;
   usuarios: number;
   comprobantes: number;
+  /** null = sin límite */
+  max_cajeros: number | null;
+  cajeros_activos: number;
   creado_en: string;
 };
 

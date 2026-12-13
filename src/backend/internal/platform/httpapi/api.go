@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres"
 	"io"
 	"net/http"
 
@@ -48,6 +49,8 @@ type Dependencies struct {
 	Reportes     *factapp.Reportes
 	// ConsultaRUC administra los proveedores de consulta RUC (superadmin).
 	ConsultaRUC ConsultaRUCAdmin
+	// Catalogos: catálogos SUNAT, parámetros de plataforma y límite de cajeros.
+	Catalogos *postgres.CatalogosPlataforma
 	// DatosPersonales atiende los derechos ARCO de los clientes (Ley 29733).
 	DatosPersonales DatosPersonalesStore
 	Credenciales    *factapp.CredencialesSunat
@@ -90,6 +93,7 @@ type API struct {
 	reportes            *factapp.Reportes
 	datosPersonales     DatosPersonalesStore
 	consultaRUC         ConsultaRUCAdmin
+	catalogos           *postgres.CatalogosPlataforma
 	credenciales        *factapp.CredencialesSunat
 	apiKeys             APIKeysStore
 	solicitudes         *plataformaapp.Service
@@ -118,6 +122,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		reportes: deps.Reportes, credenciales: deps.Credenciales,
 		datosPersonales:     deps.DatosPersonales,
 		consultaRUC:         deps.ConsultaRUC,
+		catalogos:           deps.Catalogos,
 		apiKeys:             deps.APIKeys,
 		solicitudes:         deps.Solicitudes,
 		solicitudesUsuario:  deps.SolicitudesUsuario,
@@ -258,6 +263,14 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("PATCH /api/v1/plataforma/usuarios/{id}", session(superadmins...)(api.actualizarUsuarioPlataforma))
 	mux.Handle("POST /api/v1/plataforma/usuarios/{id}/reset-password", session(superadmins...)(api.resetPasswordUsuarioPlataforma))
 	mux.Handle("GET /api/v1/plataforma/auditoria", session(superadmins...)(api.listarAuditoriaPlataforma))
+	mux.Handle("GET /api/v1/plataforma/catalogos-sunat", session(superadmins...)(api.listarCatalogoSunat))
+	mux.Handle("POST /api/v1/plataforma/catalogos-sunat", session(superadmins...)(api.crearItemCatalogoSunat))
+	mux.Handle("PATCH /api/v1/plataforma/catalogos-sunat/{catalogo}/{codigo}", session(superadmins...)(api.actualizarItemCatalogoSunat))
+	mux.Handle("DELETE /api/v1/plataforma/catalogos-sunat/{catalogo}/{codigo}", session(superadmins...)(api.eliminarItemCatalogoSunat))
+	mux.Handle("GET /api/v1/plataforma/parametros", session(superadmins...)(api.listarParametros))
+	mux.Handle("PATCH /api/v1/plataforma/parametros/{clave}", session(superadmins...)(api.actualizarParametro))
+	mux.Handle("GET /api/v1/catalogos-sunat", session(todos...)(api.catalogosSunatHabilitados))
+	mux.Handle("GET /api/v1/usuarios/limite-cajeros", session(admins...)(api.limiteCajerosEmpresa))
 	mux.Handle("GET /api/v1/plataforma/consulta-ruc", session(superadmins...)(api.obtenerConsultaRUC))
 	mux.Handle("PATCH /api/v1/plataforma/consulta-ruc/proveedores/{id}", session(superadmins...)(api.actualizarProveedorRUC))
 	mux.Handle("POST /api/v1/plataforma/consulta-ruc/probar", session(superadmins...)(api.probarConsultaRUC))
@@ -607,6 +620,8 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func writeDomainError(w http.ResponseWriter, err error) {
 	switch {
+	case esLimiteCajeros(err):
+		writeError(w, http.StatusConflict, mensajeLimiteCajeros(err))
 	case errors.Is(err, gestiondomain.ErrInvalido):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, gestiondomain.ErrNoEncontrado):
