@@ -139,6 +139,7 @@ func run() error {
 		Outbox:       postgres.NewOutboxConsumer(pool),
 		Comprobantes: postgres.NewComprobanteQuery(pool),
 		Resumenes:    postgres.NewResumenRepository(pool),
+		Bajas:        postgres.NewBajaRepository(pool),
 		Storage:      blobs,
 		Documentos:   documentos,
 		Sunat:        sel.Gateway,

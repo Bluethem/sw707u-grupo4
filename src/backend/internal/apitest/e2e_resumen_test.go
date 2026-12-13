@@ -29,9 +29,7 @@ func TestE2E_ResumenDiario(t *testing.T) {
 	var generado resumenAPI
 	decodeResponse(t, genRes, &generado)
 
-	if err := proc.RunOnce(context.Background()); err != nil {
-		t.Fatalf("RunOnce resumen: %v", err)
-	}
+	correrWorker(t, proc)
 
 	getRes := h.request(t, http.MethodGet, "/api/v1/comprobantes/"+emitido.ID, seed.Token, nil)
 	requireStatus(t, getRes, http.StatusOK)

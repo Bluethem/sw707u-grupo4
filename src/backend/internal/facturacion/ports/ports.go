@@ -145,8 +145,20 @@ type ResumenStore interface {
 	BoletasInformables(ctx context.Context, tx Tx, empresaID string, fecha time.Time) ([]BoletaInformable, error)
 	NextCorrelativo(ctx context.Context, tx Tx, empresaID string, fecha time.Time) (int, error)
 	Insert(ctx context.Context, tx Tx, r *domain.ResumenDiario) error
-	GetWorkerData(ctx context.Context, resumenID string) (estado domain.EstadoResumen, items []ResumenWorkerItem, err error)
+	// GetWorkerData devuelve la cabecera del resumen (sin filtrar por
+	// empresa: lo usa el worker) y sus boletas.
+	GetWorkerData(ctx context.Context, resumenID string) (*domain.ResumenDiario, []ResumenWorkerItem, error)
 	UpdateEstado(ctx context.Context, resumenID string, estado domain.EstadoResumen, ticket string) error
+	// GuardarRespuesta registra el código y mensaje que devolvió SUNAT.
+	GuardarRespuesta(ctx context.Context, resumenID, codigo, mensaje string) error
+}
+
+// BajaStore persiste las comunicaciones de baja (RA) que procesa el worker.
+type BajaStore interface {
+	// Vigente devuelve la comunicación PENDIENTE/ENVIADA de la factura o, si no
+	// hay, crea una nueva con el siguiente correlativo del día generado.
+	Vigente(ctx context.Context, empresaID, comprobanteID string, generado time.Time) (*domain.ComunicacionBaja, error)
+	Actualizar(ctx context.Context, b *domain.ComunicacionBaja) error
 }
 
 type OutboxJob struct {
@@ -182,10 +194,34 @@ type SunatResult struct {
 // intento. Si el error implementa Espera() time.Duration, se usa esa espera.
 var ErrGatewayOcupado = errors.New("gateway ocupado: límite de ritmo")
 
+// ErrSunatRechazoEnvio: SUNAT rechazó el envío de un resumen o baja sin dar
+// ticket (archivo, XML o credenciales inválidos). Reintentar no lo arregla.
+var ErrSunatRechazoEnvio = errors.New("SUNAT rechazó el envío")
+
+// EstadoTicket es el resultado de consultar un ticket de sendSummary.
+type EstadoTicket string
+
+const (
+	TicketEnProceso EstadoTicket = "EN_PROCESO" // statusCode 98
+	TicketAceptado  EstadoTicket = "ACEPTADO"   // statusCode 0 con CDR aceptado
+	TicketRechazado EstadoTicket = "RECHAZADO"  // statusCode 99 o CDR con error
+)
+
+type TicketResult struct {
+	Estado  EstadoTicket
+	Codigo  string
+	Mensaje string
+	CDR     []byte
+}
+
 type SunatGateway interface {
+	// Enviar manda una factura o boleta firmada con sendBill (respuesta síncrona).
 	Enviar(ctx context.Context, comprobanteID string, xml []byte) (SunatResult, error)
-	EnviarBaja(ctx context.Context, comprobanteID, motivo string) (SunatResult, error)
-	EnviarResumen(ctx context.Context, resumenID string, payload []byte) (SunatResult, error)
+	// EnviarResumen manda un resumen diario (RC) o una comunicación de baja
+	// (RA) firmados con sendSummary. SUNAT responde solo un ticket.
+	EnviarResumen(ctx context.Context, xmlFirmado []byte) (ticket string, err error)
+	// ConsultarTicket pregunta con getStatus el resultado de un sendSummary.
+	ConsultarTicket(ctx context.Context, ticket string) (TicketResult, error)
 }
 
 type FirmaPort interface {

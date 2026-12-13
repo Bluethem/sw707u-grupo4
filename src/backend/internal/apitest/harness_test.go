@@ -54,6 +54,8 @@ type harness struct {
 	gestion  *gestionapp.Service
 	usuarios *postgres.UsuarioRepository
 	sessions *redisadapter.SessionStore
+	// documentos firma el resumen diario y la baja en el worker de prueba.
+	documentos *factapp.Documentos
 }
 
 type seedData struct {
@@ -199,7 +201,7 @@ func newHarness(t *testing.T) *harness {
 
 	return &harness{
 		server: server, pool: pool, redis: redisClient, storage: blobStore, gestion: gestion,
-		usuarios: usuarios, sessions: sessions,
+		usuarios: usuarios, sessions: sessions, documentos: documentosSvc,
 	}
 }
 
@@ -208,8 +210,11 @@ func (h *harness) newProcesadorEnvio(mode sunat.Mode) *factapp.ProcesadorEnvio {
 		Outbox:       postgres.NewOutboxConsumer(h.pool),
 		Comprobantes: postgres.NewComprobanteQuery(h.pool),
 		Resumenes:    postgres.NewResumenRepository(h.pool),
+		Bajas:        postgres.NewBajaRepository(h.pool),
+		Documentos:   h.documentos,
 		Storage:      h.storage,
 		Sunat:        sunat.NewFake(mode),
+		EsperaTicket: time.Nanosecond,
 		Webhooks:     webhooks.NewService(postgres.NewWebhookRepository(h.pool), postgres.NewComprobanteQuery(h.pool)),
 		BatchSize:    10,
 		MaxIntentos:  5,

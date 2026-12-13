@@ -18,8 +18,26 @@ type ResumenDiario struct {
 	Correlativo int
 	Estado      EstadoResumen
 	Ticket      string
-	CreadoEn    time.Time
+	// Generado es el día (hora de Perú) en que se armó el resumen; va en su
+	// identificador RC-AAAAMMDD-n.
+	Generado     time.Time
+	SunatCodigo  string
+	SunatMensaje string
+	CreadoEn     time.Time
 	Comprobantes []ResumenComprobanteItem
+}
+
+// ComunicacionBaja es una comunicación de baja (RA) de una factura aceptada.
+type ComunicacionBaja struct {
+	ID            string
+	EmpresaID     string
+	ComprobanteID string
+	Generado      time.Time
+	Correlativo   int
+	Estado        EstadoResumen
+	Ticket        string
+	SunatCodigo   string
+	SunatMensaje  string
 }
 
 type ResumenComprobanteItem struct {

@@ -97,11 +97,11 @@ func (g *gatewayOcupado) Enviar(context.Context, string, []byte) (ports.SunatRes
 	g.llamadas++
 	return ports.SunatResult{}, sunat.ErrRateLimited
 }
-func (g *gatewayOcupado) EnviarBaja(context.Context, string, string) (ports.SunatResult, error) {
-	return ports.SunatResult{}, sunat.ErrRateLimited
+func (g *gatewayOcupado) EnviarResumen(context.Context, []byte) (string, error) {
+	return "", sunat.ErrRateLimited
 }
-func (g *gatewayOcupado) EnviarResumen(context.Context, string, []byte) (ports.SunatResult, error) {
-	return ports.SunatResult{}, sunat.ErrRateLimited
+func (g *gatewayOcupado) ConsultarTicket(context.Context, string) (ports.TicketResult, error) {
+	return ports.TicketResult{}, sunat.ErrRateLimited
 }
 
 // Regresión: el límite de ritmo (SUNAT_MIN_INTERVAL) no es una falla. Antes
