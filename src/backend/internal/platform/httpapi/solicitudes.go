@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -31,6 +32,19 @@ func (a *API) crearSolicitudAcceso(w http.ResponseWriter, r *http.Request) {
 		AdminNombre: input.AdminNombre, AdminEmail: input.AdminEmail,
 		AceptaPrivacidad: input.AceptaPrivacidad,
 	})
+	var sinNegocio *plataformadomain.ErrRUCSinNegocio
+	if errors.As(err, &sinNegocio) {
+		// La interfaz muestra cómo habilitar el RUC para facturar.
+		v := sinNegocio.Verificacion
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"error": err.Error(), "codigo": "ruc_sin_negocio",
+			"ruc": map[string]any{
+				"razon_social": v.RazonSocial, "estado": v.Estado, "condicion": v.Condicion,
+				"tipo_contribuyente": v.TipoContribuyente, "fuente": v.Fuente,
+			},
+		})
+		return
+	}
 	if err != nil {
 		writeDomainError(w, err)
 		return

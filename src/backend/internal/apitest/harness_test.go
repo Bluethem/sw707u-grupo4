@@ -28,6 +28,7 @@ import (
 	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/secrets"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/webhooks"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -56,6 +57,8 @@ type harness struct {
 	sessions *redisadapter.SessionStore
 	// documentos firma el resumen diario y la baja en el worker de prueba.
 	documentos *factapp.Documentos
+	// consultaRUC permite apuntar los proveedores RUC a servidores de prueba.
+	consultaRUC *postgres.ConsultaRUC
 }
 
 type seedData struct {
@@ -105,6 +108,11 @@ func newHarness(t *testing.T) *harness {
 			email_outbox, invitaciones, webhook_entregas, auditoria_plataforma
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("limpiar Postgres: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE ruc_proveedores SET activo = false, token_enc = NULL, token_final = '',
+		  consultas = 0, errores = 0, ultimo_uso = NULL, ultimo_error = '', ultimo_error_en = NULL`); err != nil {
+		t.Fatalf("limpiar proveedores RUC: %v", err)
 	}
 
 	redisOptions, err := redislib.ParseURL(redisURL)
@@ -168,7 +176,13 @@ func newHarness(t *testing.T) *harness {
 	reporteSvc := &factapp.Reportes{Store: reporteRepo}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
-	solicitudesSvc.RUC = postgres.NewPadronRUC(pool)
+	testCipher, err := secrets.NewCipher("ZGV2bG9jYWwtMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY=")
+	if err != nil {
+		t.Fatalf("cifrador de prueba: %v", err)
+	}
+	consultaRUC := postgres.NewConsultaRUC(pool, testCipher, postgres.NewPadronRUC(pool))
+	consultaRUC.BaseURLs = map[string]string{}
+	solicitudesSvc.RUC = consultaRUC
 	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 	plataformaRepo := postgres.NewPlataformaRepository(pool)
@@ -184,6 +198,7 @@ func newHarness(t *testing.T) *harness {
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc,
 		DatosPersonales:     postgres.NewDatosPersonalesRepository(pool),
+		ConsultaRUC:         consultaRUC,
 		APIKeys:             apiKeysRepo,
 		Solicitudes:         solicitudesSvc,
 		SolicitudesUsuario:  solicitudesUsuarioRepo,
@@ -203,7 +218,7 @@ func newHarness(t *testing.T) *harness {
 
 	return &harness{
 		server: server, pool: pool, redis: redisClient, storage: blobStore, gestion: gestion,
-		usuarios: usuarios, sessions: sessions, documentos: documentosSvc,
+		usuarios: usuarios, sessions: sessions, documentos: documentosSvc, consultaRUC: consultaRUC,
 	}
 }
 

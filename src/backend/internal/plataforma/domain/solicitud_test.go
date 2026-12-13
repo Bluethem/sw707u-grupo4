@@ -48,3 +48,23 @@ func TestNuevaSolicitud_Normalizar(t *testing.T) {
 		t.Fatalf("normalizada=%+v", got)
 	}
 }
+
+func TestClasificarRUC(t *testing.T) {
+	casos := map[[2]string]plataformadomain.Categoria{
+		{"20100070970", ""}:                            plataformadomain.CategoriaPersonaJuridica,
+		{"10999900017", "PERSONA NATURAL CON NEGOCIO"}: plataformadomain.CategoriaPersonaNaturalConNegocio,
+		{"10999900025", "PERSONA NATURAL SIN NEGOCIO"}: plataformadomain.CategoriaPersonaNaturalSinNegocio,
+		{"10999900025", ""}:                            plataformadomain.CategoriaPersonaNaturalSinDeterminar,
+		{"15999900010", "SUCESION INDIVISA"}:           plataformadomain.CategoriaOtro,
+	}
+	for in, want := range casos {
+		if got := plataformadomain.ClasificarRUC(in[0], in[1]); got != want {
+			t.Fatalf("ClasificarRUC(%v)=%s want %s", in, got, want)
+		}
+	}
+	v := plataformadomain.VerificacionRUC{Encontrado: true, Estado: "ACTIVO", Condicion: "HABIDO",
+		Categoria: plataformadomain.CategoriaPersonaNaturalSinNegocio}
+	if v.Apta() {
+		t.Fatal("una persona natural sin negocio no es apta para facturar")
+	}
+}

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
+import { ModalShell } from "@/components/admin/ModalShell";
 import { ApiError, apiFetch } from "@/lib/api";
 import { rucValido } from "@/lib/empresa";
 
@@ -30,6 +31,7 @@ export default function SolicitarAccesoPage() {
   const [empresaEmail, setEmpresaEmail] = useState("");
   const [aceptaPrivacidad, setAceptaPrivacidad] = useState(false);
   const [mensaje, setMensaje] = useState<string | undefined>();
+  const [sinNegocio, setSinNegocio] = useState<RucSinNegocio | null>(null);
 
   const [devRuc, setDevRuc] = useState("");
   const [devNombre, setDevNombre] = useState("");
@@ -84,6 +86,11 @@ export default function SolicitarAccesoPage() {
       }
       setEnviada(true);
     } catch (err) {
+      const body = err instanceof ApiError ? (err.body as { codigo?: string; ruc?: RucSinNegocio } | undefined) : undefined;
+      if (body?.codigo === "ruc_sin_negocio" && body.ruc) {
+        setSinNegocio(body.ruc);
+        return;
+      }
       setError(err instanceof ApiError ? err.message : "No se pudo enviar la solicitud");
     } finally {
       setEnviando(false);
@@ -241,6 +248,60 @@ export default function SolicitarAccesoPage() {
           </form>
         )}
       </Card>
+      <LevantarRucModal info={sinNegocio} onClose={() => setSinNegocio(null)} />
     </main>
+  );
+}
+
+type RucSinNegocio = {
+  razon_social?: string;
+  estado?: string;
+  condicion?: string;
+  tipo_contribuyente?: string;
+};
+
+// Se muestra cuando SUNAT registra el RUC como persona natural sin negocio:
+// explica cómo habilitarlo para emitir facturas.
+function LevantarRucModal({ info, onClose }: { info: RucSinNegocio | null; onClose: () => void }) {
+  const li: React.CSSProperties = { marginBottom: 6 };
+  return (
+    <ModalShell open={info !== null} title="Tu RUC todavía no puede facturar" onClose={onClose} maxWidth={560}>
+      <p style={{ margin: "0 0 var(--spacing-8)" }}>
+        SUNAT registra a <strong>{info?.razon_social}</strong> como <strong>{info?.tipo_contribuyente}</strong>. Ese RUC
+        sirve para rentas de trabajo (recibos por honorarios), pero no para emitir facturas ni boletas de un negocio.
+      </p>
+      <p style={{ margin: "0 0 var(--spacing-8)", fontWeight: 500 }}>Para habilitarlo:</p>
+      <ol style={{ margin: "0 0 var(--spacing-12)", paddingLeft: 18, fontSize: "14px", lineHeight: 1.5 }}>
+        <li style={li}>
+          Entra a <strong>SUNAT Operaciones en Línea</strong> con tu Clave SOL y actualiza tu RUC: agrega una{" "}
+          <strong>actividad económica</strong> de negocio y afíliate a un <strong>régimen de renta empresarial</strong>{" "}
+          (Especial, MYPE Tributario o General). En el Nuevo RUS no se pueden emitir facturas.{" "}
+          <a
+            href="https://orientacion.sunat.gob.pe/3-actualizacion-de-actividad-economica"
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: "var(--color-cyan-edge)" }}
+          >
+            Guía de SUNAT
+          </a>
+        </li>
+        <li style={li}>
+          Espera a que la Consulta RUC muestre <strong>PERSONA NATURAL CON NEGOCIO</strong>.
+        </li>
+        <li style={li}>
+          Afíliate al <strong>SEE - Del Contribuyente</strong> y pide tu Certificado Digital Tributario (gratuito).
+        </li>
+        <li style={li}>Vuelve a enviar esta solicitud.</li>
+      </ol>
+      <p style={{ margin: "0 0 var(--spacing-12)", fontSize: "13px", color: "var(--color-warm-gray)" }}>
+        Ojo: desde ese momento tendrás que declarar todos los meses aunque no vendas. Consúltalo con un contador antes de
+        hacer el cambio.
+      </p>
+      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        <Button type="button" onClick={onClose}>
+          Entendido
+        </Button>
+      </div>
+    </ModalShell>
   );
 }

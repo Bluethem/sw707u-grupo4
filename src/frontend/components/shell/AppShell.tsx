@@ -71,6 +71,7 @@ function seccionesPara(rol: RolUsuario | null): Seccion[] {
           titulo: "Plataforma",
           items: [
             { href: "/plataforma/solicitudes", label: "Solicitudes" },
+            { href: "/plataforma/consulta-ruc", label: "Consulta RUC" },
             { href: "/plataforma/empresas", label: "Empresas" },
             { href: "/plataforma/usuarios", label: "Usuarios" },
             { href: "/plataforma/auditoria", label: "Auditoría" },

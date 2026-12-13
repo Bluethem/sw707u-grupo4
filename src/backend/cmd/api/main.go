@@ -118,7 +118,8 @@ func run() error {
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
 	// El RUC de cada solicitud se contrasta con el padrón SUNAT importado.
-	solicitudesSvc.RUC = postgres.NewPadronRUC(pool)
+	consultaRUC := postgres.NewConsultaRUC(pool, cipher, postgres.NewPadronRUC(pool))
+	solicitudesSvc.RUC = consultaRUC
 	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 	plataformaRepo := postgres.NewPlataformaRepository(pool)
@@ -184,6 +185,7 @@ func run() error {
 		APIKeys:             apiKeysRepo,
 		Solicitudes:         solicitudesSvc,
 		FrontendURL:         cfg.FrontendPublicURL,
+		ConsultaRUC:         consultaRUC,
 		SolicitudesUsuario:  solicitudesUsuarioRepo,
 		Empresas:            empresas,
 		PlatformAdmins:      platformAdminsRepo,

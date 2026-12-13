@@ -85,6 +85,30 @@ func (r *SolicitudRepository) VerificarCorreo(
 	return *s, nil
 }
 
+// GuardarVerificacionRUC reemplaza la verificación del RUC de una solicitud pendiente.
+func (r *SolicitudRepository) GuardarVerificacionRUC(
+	ctx context.Context, id string, v plataformadomain.VerificacionRUC,
+) (plataformadomain.Solicitud, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return plataformadomain.Solicitud{}, err
+	}
+	s, err := scanSolicitud(r.pool.QueryRow(ctx, `
+		UPDATE solicitudes_acceso SET ruc_verificacion = $2
+		WHERE id = $1 AND estado = 'pendiente'
+		RETURNING `+solicitudColumnas, id, raw))
+	if errors.Is(err, pgx.ErrNoRows) {
+		if _, errObt := r.Obtener(ctx, id); errObt != nil {
+			return plataformadomain.Solicitud{}, errObt
+		}
+		return plataformadomain.Solicitud{}, plataformadomain.ErrYaRevisada
+	}
+	if err != nil {
+		return plataformadomain.Solicitud{}, fmt.Errorf("guardar verificacion ruc: %w", err)
+	}
+	return *s, nil
+}
+
 func nullIfEmpty(s string) any {
 	if s == "" {
 		return nil

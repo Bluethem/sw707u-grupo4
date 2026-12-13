@@ -50,6 +50,7 @@ export function SolicitudesPanel() {
   const [motivo, setMotivo] = useState("");
   const [credenciales, setCredenciales] = useState<CredencialesTenant | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [verificar, setVerificar] = useState<Solicitud | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -234,6 +235,14 @@ export function SolicitudesPanel() {
                             type="button"
                             variant="ghost"
                             style={{ padding: "4px 10px" }}
+                            onClick={() => setVerificar(solicitud)}
+                          >
+                            Verificar en SUNAT
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            style={{ padding: "4px 10px" }}
                             onClick={() => {
                               setRechazar(solicitud);
                               setMotivo("");
@@ -261,12 +270,16 @@ export function SolicitudesPanel() {
           Se creará la empresa <strong>{aprobar?.razon_social}</strong> (RUC {aprobar?.ruc}) con su administrador y
           las series B001/F001. La API key no se crea aquí: la genera el usuario desarrollador del tenant.
         </p>
-        {aprobar?.ruc_verificacion?.fuente !== "padron_sunat" ? (
+        {!aprobar?.ruc_verificacion || aprobar.ruc_verificacion.fuente === "no_configurada" ? (
           <p role="alert" style={{ margin: "0 0 var(--spacing-12)", color: "var(--color-error-text)", fontSize: "13px" }}>
-            El RUC no se contrastó con el padrón de SUNAT (no hay padrón importado). Verifícalo manualmente antes de
-            aprobar.
+            El RUC no se contrastó con SUNAT. Usa «Verificar en SUNAT» antes de aprobar.
           </p>
-        ) : aprobar && !aprobar.ruc_verificacion.coincide_razon_social ? (
+        ) : aprobar.ruc_verificacion.categoria === "persona_natural_sin_determinar" ||
+          aprobar.ruc_verificacion.categoria === "otro" ? (
+          <p role="alert" style={{ margin: "0 0 var(--spacing-12)", color: "var(--color-error-text)", fontSize: "13px" }}>
+            No se sabe si este RUC tiene negocio (rentas de 3.ª categoría). Revísalo con «Verificar en SUNAT».
+          </p>
+        ) : !aprobar.ruc_verificacion.coincide_razon_social ? (
           <p role="alert" style={{ margin: "0 0 var(--spacing-12)", color: "var(--color-error-text)", fontSize: "13px" }}>
             La razón social declarada no coincide con la de SUNAT ({aprobar.ruc_verificacion.razon_social}).
           </p>
@@ -280,6 +293,15 @@ export function SolicitudesPanel() {
           </Button>
         </div>
       </ModalShell>
+
+      <VerificarSunatModal
+        solicitud={verificar}
+        onClose={() => setVerificar(null)}
+        onSaved={() => {
+          setVerificar(null);
+          void load();
+        }}
+      />
 
       <ModalShell open={rechazar !== null} title="Rechazar solicitud" onClose={() => setRechazar(null)}>
         <p style={{ margin: "0 0 var(--spacing-8)" }}>
@@ -357,19 +379,182 @@ export function SolicitudesPanel() {
   );
 }
 
+const FUENTE_LABEL: Record<string, string> = {
+  padron_sunat: "padrón SUNAT",
+  apiperu: "ApiPeruDev",
+  factiliza: "Factiliza",
+  zodipe: "Zodipe",
+  demo: "demo",
+  manual: "verificación manual",
+};
+
 function VerificacionSunat({ v, razon }: { v?: VerificacionRUC | null; razon: string }) {
   const pie: React.CSSProperties = { fontSize: "12px", marginTop: 2, color: "var(--color-warm-gray)" };
-  if (!v || v.fuente !== "padron_sunat") {
-    return <div style={pie}>Sin verificar en SUNAT</div>;
+  if (!v || v.fuente === "no_configurada") {
+    return <div style={{ ...pie, color: "var(--color-error-text)" }}>Sin verificar en SUNAT</div>;
   }
+  const dudosa = v.categoria === "persona_natural_sin_determinar" || v.categoria === "otro";
   return (
     <div style={pie} title={v.direccion || undefined}>
       <div>
-        SUNAT: {v.estado} · {v.condicion}
+        {v.estado} · {v.condicion}
       </div>
+      {v.tipo_contribuyente ? <div>{v.tipo_contribuyente}</div> : null}
+      {dudosa ? <div style={{ color: "var(--color-error-text)" }}>Tipo sin confirmar</div> : null}
       {v.razon_social && v.razon_social.toUpperCase() !== razon.toUpperCase() ? (
         <div style={{ color: v.coincide_razon_social ? undefined : "var(--color-error-text)" }}>{v.razon_social}</div>
       ) : null}
+      <div>Fuente: {FUENTE_LABEL[v.fuente] ?? v.fuente}</div>
     </div>
+  );
+}
+
+const URL_CONSULTA_RUC = "https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/FrameCriterioBusquedaWeb.jsp";
+
+// Verificación manual: el superadmin abre la Consulta RUC de SUNAT en otra
+// pestaña, resuelve él mismo el captcha y anota aquí lo que muestra SUNAT.
+function VerificarSunatModal({
+  solicitud,
+  onClose,
+  onSaved,
+}: {
+  solicitud: Solicitud | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [estado, setEstado] = useState("ACTIVO");
+  const [condicion, setCondicion] = useState("HABIDO");
+  const [tipo, setTipo] = useState("");
+  const [razon, setRazon] = useState("");
+  const [actividad, setActividad] = useState("");
+  const [nota, setNota] = useState("");
+  const [error, setError] = useState<string | undefined>();
+  const [guardando, setGuardando] = useState(false);
+  const [copiado, setCopiado] = useState(false);
+
+  useEffect(() => {
+    if (!solicitud) return;
+    const v = solicitud.ruc_verificacion;
+    setEstado(v?.estado || "ACTIVO");
+    setCondicion(v?.condicion || "HABIDO");
+    setTipo(v?.tipo_contribuyente || "");
+    setRazon(v?.razon_social || solicitud.razon_social);
+    setActividad(v?.actividades?.[0] || "");
+    setNota("");
+    setError(undefined);
+    setCopiado(false);
+  }, [solicitud]);
+
+  async function guardar() {
+    if (!solicitud) return;
+    setGuardando(true);
+    setError(undefined);
+    try {
+      await apiFetch(`/api/v1/plataforma/solicitudes/${solicitud.id}/verificacion-ruc`, {
+        method: "POST",
+        body: { estado, condicion, tipo_contribuyente: tipo, razon_social: razon, actividad, nota },
+      });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "No se pudo guardar");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  const campo: React.CSSProperties = { ...selectFieldStyle, width: "100%", padding: "6px 10px" };
+  const etiqueta: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 4, fontSize: "13px" };
+
+  return (
+    <ModalShell open={solicitud !== null} title="Verificar RUC en SUNAT" onClose={onClose} maxWidth={560}>
+      <ol style={{ margin: "0 0 var(--spacing-12)", paddingLeft: 18, fontSize: "13px", lineHeight: 1.6 }}>
+        <li>
+          Copia el RUC <code>{solicitud?.ruc}</code>{" "}
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard.writeText(solicitud?.ruc ?? "");
+              setCopiado(true);
+            }}
+            style={{ border: "none", background: "none", color: "var(--color-cyan-edge)", cursor: "pointer", padding: 0 }}
+          >
+            {copiado ? "copiado" : "copiar"}
+          </button>
+        </li>
+        <li>
+          Ábrelo en la{" "}
+          <a href={URL_CONSULTA_RUC} target="_blank" rel="noreferrer" style={{ color: "var(--color-cyan-edge)" }}>
+            Consulta RUC de SUNAT
+          </a>{" "}
+          y resuelve tú el código de verificación.
+        </li>
+        <li>Anota abajo lo que muestra SUNAT. Queda registrado a tu nombre en la auditoría.</li>
+      </ol>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        <label style={etiqueta}>
+          Estado del contribuyente
+          <select value={estado} onChange={(e) => setEstado(e.target.value)} style={campo}>
+            {["ACTIVO", "SUSPENSION TEMPORAL", "BAJA DE OFICIO", "BAJA DEFINITIVA", "BAJA PROVISIONAL"].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </label>
+        <label style={etiqueta}>
+          Condición del domicilio
+          <select value={condicion} onChange={(e) => setCondicion(e.target.value)} style={campo}>
+            {["HABIDO", "NO HABIDO", "NO HALLADO", "PENDIENTE"].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </label>
+        <label style={{ ...etiqueta, gridColumn: "1 / -1" }}>
+          Tipo de contribuyente
+          <input
+            list="tipos-contribuyente"
+            value={tipo}
+            onChange={(e) => setTipo(e.target.value)}
+            style={campo}
+            placeholder="Ej.: SOCIEDAD ANONIMA CERRADA"
+          />
+          <datalist id="tipos-contribuyente">
+            {[
+              "SOCIEDAD ANONIMA CERRADA",
+              "SOCIEDAD ANONIMA",
+              "SOCIEDAD COMERCIAL DE RESPONS. LTDA",
+              "EMPRESA INDIVIDUAL DE RESP. LTDA",
+              "PERSONA NATURAL CON NEGOCIO",
+              "PERSONA NATURAL SIN NEGOCIO",
+            ].map((x) => (
+              <option key={x} value={x} />
+            ))}
+          </datalist>
+        </label>
+        <label style={{ ...etiqueta, gridColumn: "1 / -1" }}>
+          Nombre o razón social en SUNAT
+          <input value={razon} onChange={(e) => setRazon(e.target.value)} style={campo} />
+        </label>
+        <label style={{ ...etiqueta, gridColumn: "1 / -1" }}>
+          Actividad económica principal (opcional)
+          <input value={actividad} onChange={(e) => setActividad(e.target.value)} style={campo} />
+        </label>
+        <label style={{ ...etiqueta, gridColumn: "1 / -1" }}>
+          Nota (opcional)
+          <input value={nota} onChange={(e) => setNota(e.target.value)} style={campo} />
+        </label>
+      </div>
+      {error ? (
+        <p role="alert" style={{ margin: "var(--spacing-8) 0 0", color: "var(--color-error-text)" }}>
+          {error}
+        </p>
+      ) : null}
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: "var(--spacing-8)", marginTop: "var(--spacing-12)" }}>
+        <Button type="button" variant="ghost" onClick={onClose} disabled={guardando}>
+          Cancelar
+        </Button>
+        <Button type="button" onClick={() => void guardar()} disabled={guardando || !tipo.trim()}>
+          {guardando ? "Guardando…" : "Guardar verificación"}
+        </Button>
+      </div>
+    </ModalShell>
   );
 }

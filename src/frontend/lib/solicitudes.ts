@@ -18,12 +18,17 @@ export type Solicitud = {
 };
 
 export type VerificacionRUC = {
-  fuente: "padron_sunat" | "no_configurada";
+  fuente: string; // padron_sunat, apiperu, factiliza, zodipe, demo, manual, no_configurada
   encontrado: boolean;
   razon_social?: string;
   estado?: string;
   condicion?: string;
   direccion?: string;
+  tipo_contribuyente?: string;
+  actividades?: string[];
+  categoria?: string;
+  verificado_por?: string;
+  nota?: string;
   coincide_razon_social: boolean;
   persona_natural: boolean;
   consultado_en: string;

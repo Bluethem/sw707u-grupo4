@@ -26,6 +26,8 @@ type Repo interface {
 	// VerificarCorreo marca verificada la solicitud pendiente con ese hash de
 	// token si no venció; si no, devuelve ErrTokenVerificacion.
 	VerificarCorreo(ctx context.Context, tokenHash string, ahora time.Time) (plataformadomain.Solicitud, error)
+	// GuardarVerificacionRUC reemplaza la verificación del RUC de una solicitud pendiente.
+	GuardarVerificacionRUC(ctx context.Context, id string, v plataformadomain.VerificacionRUC) (plataformadomain.Solicitud, error)
 }
 
 // ConsultaRUC obtiene de SUNAT (padrón) los datos de un RUC. Devuelve
@@ -114,9 +116,13 @@ func (s *Service) verificarRUC(ctx context.Context, input plataformadomain.Nueva
 		return nil, fmt.Errorf("consultar RUC: %w", err)
 	}
 	v.ConsultadoEn = s.now()
-	v.PersonaNat = strings.HasPrefix(input.RUC, "10") || strings.HasPrefix(input.RUC, "15") || strings.HasPrefix(input.RUC, "17")
+	v.PersonaNat = !strings.HasPrefix(input.RUC, "20")
+	v.Categoria = plataformadomain.ClasificarRUC(input.RUC, v.TipoContribuyente)
 	if !v.Encontrado {
-		return nil, fmt.Errorf("%w: el RUC %s no figura en el padrón de SUNAT", gestiondomain.ErrInvalido, input.RUC)
+		return nil, fmt.Errorf("%w: el RUC %s no figura en SUNAT", gestiondomain.ErrInvalido, input.RUC)
+	}
+	if v.Categoria == plataformadomain.CategoriaPersonaNaturalSinNegocio {
+		return nil, &plataformadomain.ErrRUCSinNegocio{Verificacion: v}
 	}
 	if !v.Apta() {
 		return nil, fmt.Errorf("%w: SUNAT reporta el RUC %s como %s / %s; solo se aceptan RUC activos y habidos",
@@ -124,6 +130,49 @@ func (s *Service) verificarRUC(ctx context.Context, input plataformadomain.Nueva
 	}
 	v.Coincide = MismaRazonSocial(v.RazonSocial, input.RazonSocial)
 	return &v, nil
+}
+
+// VerificacionManual es lo que el superadmin anota tras revisar el RUC en la
+// Consulta RUC de SUNAT (e-consultaruc.sunat.gob.pe), que tiene captcha y no
+// se consulta de forma automática.
+type VerificacionManual struct {
+	RazonSocial       string
+	Estado            string
+	Condicion         string
+	TipoContribuyente string
+	Actividad         string
+	Nota              string
+}
+
+// VerificarRUCManual registra la verificación manual del RUC de una solicitud.
+func (s *Service) VerificarRUCManual(ctx context.Context, id, actor string, m VerificacionManual) (plataformadomain.Solicitud, error) {
+	solicitud, err := s.Repo.Obtener(ctx, id)
+	if err != nil {
+		return plataformadomain.Solicitud{}, err
+	}
+	if solicitud.Estado != plataformadomain.SolicitudPendiente {
+		return plataformadomain.Solicitud{}, plataformadomain.ErrYaRevisada
+	}
+	up := func(x string) string { return strings.ToUpper(strings.Join(strings.Fields(x), " ")) }
+	v := plataformadomain.VerificacionRUC{
+		Fuente: "manual", Encontrado: true,
+		RazonSocial: strings.Join(strings.Fields(m.RazonSocial), " "),
+		Estado:      up(m.Estado), Condicion: up(m.Condicion), TipoContribuyente: up(m.TipoContribuyente),
+		ConsultadoEn: s.now(), VerificadoPor: actor, Nota: strings.TrimSpace(m.Nota),
+		PersonaNat: !strings.HasPrefix(solicitud.RUC, "20"),
+	}
+	if v.Estado == "" || v.Condicion == "" || v.TipoContribuyente == "" {
+		return plataformadomain.Solicitud{}, fmt.Errorf("%w: estado, condición y tipo de contribuyente son requeridos", gestiondomain.ErrInvalido)
+	}
+	if a := strings.TrimSpace(m.Actividad); a != "" {
+		v.Actividades = []string{up(a)}
+	}
+	if v.RazonSocial == "" {
+		v.RazonSocial = solicitud.RazonSocial
+	}
+	v.Categoria = plataformadomain.ClasificarRUC(solicitud.RUC, v.TipoContribuyente)
+	v.Coincide = MismaRazonSocial(v.RazonSocial, solicitud.RazonSocial)
+	return s.Repo.GuardarVerificacionRUC(ctx, id, v)
 }
 
 // MismaRazonSocial compara razones sociales ignorando mayúsculas, puntos,

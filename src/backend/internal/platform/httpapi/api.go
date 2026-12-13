@@ -46,6 +46,8 @@ type Dependencies struct {
 	Consulta     *factapp.Consulta
 	Resumenes    *factapp.Resumenes
 	Reportes     *factapp.Reportes
+	// ConsultaRUC administra los proveedores de consulta RUC (superadmin).
+	ConsultaRUC ConsultaRUCAdmin
 	// DatosPersonales atiende los derechos ARCO de los clientes (Ley 29733).
 	DatosPersonales DatosPersonalesStore
 	Credenciales    *factapp.CredencialesSunat
@@ -87,6 +89,7 @@ type API struct {
 	resumenes           *factapp.Resumenes
 	reportes            *factapp.Reportes
 	datosPersonales     DatosPersonalesStore
+	consultaRUC         ConsultaRUCAdmin
 	credenciales        *factapp.CredencialesSunat
 	apiKeys             APIKeysStore
 	solicitudes         *plataformaapp.Service
@@ -114,6 +117,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		documentos: deps.Documentos, consulta: deps.Consulta, resumenes: deps.Resumenes,
 		reportes: deps.Reportes, credenciales: deps.Credenciales,
 		datosPersonales:     deps.DatosPersonales,
+		consultaRUC:         deps.ConsultaRUC,
 		apiKeys:             deps.APIKeys,
 		solicitudes:         deps.Solicitudes,
 		solicitudesUsuario:  deps.SolicitudesUsuario,
@@ -254,6 +258,10 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("PATCH /api/v1/plataforma/usuarios/{id}", session(superadmins...)(api.actualizarUsuarioPlataforma))
 	mux.Handle("POST /api/v1/plataforma/usuarios/{id}/reset-password", session(superadmins...)(api.resetPasswordUsuarioPlataforma))
 	mux.Handle("GET /api/v1/plataforma/auditoria", session(superadmins...)(api.listarAuditoriaPlataforma))
+	mux.Handle("GET /api/v1/plataforma/consulta-ruc", session(superadmins...)(api.obtenerConsultaRUC))
+	mux.Handle("PATCH /api/v1/plataforma/consulta-ruc/proveedores/{id}", session(superadmins...)(api.actualizarProveedorRUC))
+	mux.Handle("POST /api/v1/plataforma/consulta-ruc/probar", session(superadmins...)(api.probarConsultaRUC))
+	mux.Handle("POST /api/v1/plataforma/solicitudes/{id}/verificacion-ruc", session(superadmins...)(api.verificarRUCManual))
 
 	// Solicitudes de desarrollador: las gestiona el admin del tenant.
 	mux.Handle("GET /api/v1/solicitudes-desarrollador", session(admins...)(api.listarSolicitudesDesarrollador))

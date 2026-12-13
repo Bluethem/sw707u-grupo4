@@ -54,6 +54,12 @@ func (f *repoFake) Rechazar(
 	return s, nil
 }
 
+func (f *repoFake) GuardarVerificacionRUC(_ context.Context, _ string, v plataformadomain.VerificacionRUC) (plataformadomain.Solicitud, error) {
+	s := f.solicitud
+	s.RUCVerificacion = &v
+	return s, nil
+}
+
 func (f *repoFake) VerificarCorreo(_ context.Context, hash string, ahora time.Time) (plataformadomain.Solicitud, error) {
 	if f.creada == nil || f.creada.TokenHash != hash || !ahora.Before(f.creada.TokenExpira) {
 		return plataformadomain.Solicitud{}, plataformadomain.ErrTokenVerificacion

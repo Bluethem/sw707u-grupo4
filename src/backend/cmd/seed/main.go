@@ -111,6 +111,11 @@ func run() error {
 	} else {
 		fmt.Println("Ventas demo ya aplicadas (no se duplicaron comprobantes).")
 	}
+	// RUC ficticios de prueba para el alta (proveedor "demo", sin token).
+	if _, err := pool.Exec(ctx, `UPDATE ruc_proveedores SET activo = true WHERE id = 'demo'`); err != nil {
+		return fmt.Errorf("activar proveedor RUC demo: %w", err)
+	}
+	fmt.Println("Consulta RUC: proveedor demo activo (RUC de prueba 20999900012, 10999900025, …; ver /plataforma/consulta-ruc).")
 	return nil
 }
 

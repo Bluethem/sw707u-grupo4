@@ -52,6 +52,51 @@ Se carga en una tabla aparte y se intercambia al final, así que las consultas s
 
 **Sin padrón importado**, la solicitud no se bloquea: queda marcada como "Sin verificar en SUNAT" y el modal de aprobación avisa al superadmin que la revise a mano.
 
+### Consulta RUC en línea (proveedores)
+
+SUNAT no publica una API de consulta RUC: su página de Consulta RUC tiene captcha, y la consulta por servicio web solo la usan entidades públicas a través de la PIDE. Por eso el alta consulta, en orden de prioridad, a los proveedores que el superadmin active en **Plataforma > Consulta RUC**, y si ninguno responde usa el padrón local.
+
+| Proveedor | Endpoint | Qué devuelve | Plan gratis |
+|---|---|---|---|
+| ApiPeruDev | `POST https://api.apiperu.dev/ruc-sunat` `{"ruc": "…"}` | estado, condición, **tipo de contribuyente**, actividades, fecha de inscripción | sí (cupo en su panel) |
+| Factiliza | `GET https://api.factiliza.com/v1/ruc/info/{ruc}` | estado, condición, **tipo de contribuyente**, dirección | 100/mes |
+| Zodipe | `GET https://zodipe.com/api/v1/ruc/{ruc}` | estado, condición, dirección (sin tipo) | 300/mes |
+| Demo | — | solo los RUC ficticios de prueba | sin token |
+
+Todos usan `Authorization: Bearer <token>`. Los tokens se guardan cifrados y no se vuelven a mostrar.
+
+Ningún proveedor informa el **régimen de renta**: SUNAT no lo publica. Lo que sí informan es el **tipo de contribuyente**, con el que se deduce la categoría:
+
+| Categoría | Cómo se deduce | En el alta |
+|---|---|---|
+| Persona jurídica | RUC 20 | Pasa |
+| Persona natural con negocio | RUC 10 y "CON NEGOCIO" o "EMPRESA INDIVIDUAL" | Pasa |
+| Persona natural sin negocio | RUC 10 y "SIN NEGOCIO" | Se rechaza y se muestra la ventana "Tu RUC todavía no puede facturar" con los pasos para habilitarlo |
+| Persona natural sin determinar | RUC 10 sin tipo (padrón, Zodipe) | Pasa, con aviso al superadmin |
+| Otro | RUC 15 o 17 | Pasa, con aviso al superadmin |
+
+Para confirmar el régimen y la habilitación como emisor, la prueba definitiva es la de producción: SUNAT acepta o rechaza el primer envío con el usuario SOL y el certificado de la empresa.
+
+### Verificación manual
+
+En la bandeja de solicitudes, **Verificar en SUNAT** abre la Consulta RUC oficial en otra pestaña. El superadmin resuelve el captcha allí, como cualquier usuario, y anota lo que ve (estado, condición, tipo, actividad). El sistema no intenta resolver ni reenviar el captcha. La verificación queda con su nombre en la auditoría de plataforma.
+
+### RUC de prueba
+
+Son RUC ficticios, con dígito verificador válido, que no existen en el padrón de SUNAT (comprobado el 2026-12-13). Los responde el proveedor **Demo**, que el seed deja activo. Desactívalo en producción.
+
+| RUC | Caso | Resultado del alta |
+|---|---|---|
+| 20999900012 | S.A.C. activa y habida | Pasa |
+| 20999900021 | E.I.R.L. activa y habida | Pasa |
+| 10999900017 | Persona natural con negocio | Pasa |
+| 10999900025 | Persona natural sin negocio | Ventana "levantar RUC" |
+| 20999900039 | Baja de oficio | Rechazada |
+| 20999900047 | No habido | Rechazada |
+| 20999900055 | Suspensión temporal | Rechazada |
+
+Para los envíos a la SUNAT beta sirve cualquier RUC con el usuario `MODDATOS`.
+
 ## 4. Ley 29733 (protección de datos personales)
 
 Implementado:

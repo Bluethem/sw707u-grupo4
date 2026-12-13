@@ -36,22 +36,80 @@ const PoliticaPrivacidadVersion = "2026-12-13"
 
 // VerificacionRUC es lo que SUNAT informa del RUC al momento de la solicitud.
 type VerificacionRUC struct {
-	Fuente       string    `json:"fuente"` // padron_sunat | no_configurada
-	Encontrado   bool      `json:"encontrado"`
-	RazonSocial  string    `json:"razon_social,omitempty"`
-	Estado       string    `json:"estado,omitempty"`    // ACTIVO, BAJA DE OFICIO, …
-	Condicion    string    `json:"condicion,omitempty"` // HABIDO, NO HABIDO, …
-	Direccion    string    `json:"direccion,omitempty"`
-	Coincide     bool      `json:"coincide_razon_social"`
-	PersonaNat   bool      `json:"persona_natural"`
-	ConsultadoEn time.Time `json:"consultado_en"`
-	PadronFecha  time.Time `json:"padron_fecha,omitempty"`
+	// Fuente: padron_sunat, factiliza, zodipe, apiperu, demo, manual o no_configurada.
+	Fuente            string    `json:"fuente"`
+	Encontrado        bool      `json:"encontrado"`
+	RazonSocial       string    `json:"razon_social,omitempty"`
+	Estado            string    `json:"estado,omitempty"`    // ACTIVO, BAJA DE OFICIO, …
+	Condicion         string    `json:"condicion,omitempty"` // HABIDO, NO HABIDO, …
+	Direccion         string    `json:"direccion,omitempty"`
+	TipoContribuyente string    `json:"tipo_contribuyente,omitempty"`
+	Actividades       []string  `json:"actividades,omitempty"`
+	Categoria         Categoria `json:"categoria,omitempty"`
+	Coincide          bool      `json:"coincide_razon_social"`
+	PersonaNat        bool      `json:"persona_natural"`
+	ConsultadoEn      time.Time `json:"consultado_en"`
+	PadronFecha       time.Time `json:"padron_fecha,omitempty"`
+	// Solo en la verificación manual: quién la registró y su nota.
+	VerificadoPor string `json:"verificado_por,omitempty"`
+	Nota          string `json:"nota,omitempty"`
 }
 
-// Apta indica si SUNAT reporta el RUC como activo y habido.
-func (v VerificacionRUC) Apta() bool {
-	return v.Encontrado && strings.EqualFold(v.Estado, "ACTIVO") && strings.EqualFold(v.Condicion, "HABIDO")
+// Categoria resume si el RUC puede emitir facturas como negocio.
+type Categoria string
+
+const (
+	// Persona jurídica (RUC 20): empresa, sociedad, asociación, institución.
+	CategoriaPersonaJuridica Categoria = "persona_juridica"
+	// Persona natural con negocio (rentas de 3.ª categoría): puede facturar.
+	CategoriaPersonaNaturalConNegocio Categoria = "persona_natural_con_negocio"
+	// Persona natural sin negocio: solo rentas de trabajo o de capital. No
+	// puede emitir facturas hasta inscribir una actividad empresarial.
+	CategoriaPersonaNaturalSinNegocio Categoria = "persona_natural_sin_negocio"
+	// RUC 10 sin el tipo de contribuyente (la fuente no lo informa).
+	CategoriaPersonaNaturalSinDeterminar Categoria = "persona_natural_sin_determinar"
+	// RUC 15 o 17 (sucesiones, no domiciliados, etc.): revisar a mano.
+	CategoriaOtro Categoria = "otro"
+)
+
+// ClasificarRUC deduce la categoría del prefijo del RUC y del "tipo de
+// contribuyente" que publica SUNAT (vacío si la fuente no lo trae).
+func ClasificarRUC(ruc, tipoContribuyente string) Categoria {
+	tipo := strings.ToUpper(tipoContribuyente)
+	switch {
+	case strings.HasPrefix(ruc, "20"):
+		return CategoriaPersonaJuridica
+	case strings.HasPrefix(ruc, "10"):
+		switch {
+		case strings.Contains(tipo, "SIN NEGOCIO"):
+			return CategoriaPersonaNaturalSinNegocio
+		case strings.Contains(tipo, "CON NEGOCIO"), strings.Contains(tipo, "EMPRESA INDIVIDUAL"):
+			return CategoriaPersonaNaturalConNegocio
+		}
+		return CategoriaPersonaNaturalSinDeterminar
+	}
+	return CategoriaOtro
 }
+
+// Apta indica si SUNAT reporta el RUC como activo y habido, y no es una
+// persona natural sin negocio.
+func (v VerificacionRUC) Apta() bool {
+	return v.Encontrado && strings.EqualFold(v.Estado, "ACTIVO") && strings.EqualFold(v.Condicion, "HABIDO") &&
+		v.Categoria != CategoriaPersonaNaturalSinNegocio
+}
+
+// ErrRUCSinNegocio: el RUC es de una persona natural sin negocio. Lleva los
+// datos de SUNAT para que la interfaz explique cómo habilitarlo.
+type ErrRUCSinNegocio struct {
+	Verificacion VerificacionRUC
+}
+
+func (e *ErrRUCSinNegocio) Error() string {
+	return fmt.Sprintf("%v: SUNAT registra este RUC como %q; para facturar debe tener una actividad empresarial (rentas de 3.ª categoría)",
+		gestiondomain.ErrInvalido, e.Verificacion.TipoContribuyente)
+}
+
+func (e *ErrRUCSinNegocio) Unwrap() error { return gestiondomain.ErrInvalido }
 
 type Solicitud struct {
 	ID            string          `json:"id"`
