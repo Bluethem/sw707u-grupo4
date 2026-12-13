@@ -239,6 +239,9 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		apiOrSession(platformauth.ScopeClientesWrite, tenant...)(api.crearCliente))
 	mux.Handle("GET /api/v1/clientes",
 		apiOrSession(platformauth.ScopeClientesRead, tenant...)(api.listarClientes))
+	// Buscar nombre y estado del documento del cliente (gasta cupo de las APIs:
+	// solo con sesión, no con API keys).
+	mux.Handle("GET /api/v1/clientes/consulta-documento", session(tenant...)(api.consultarDocumentoCliente))
 	mux.Handle("GET /api/v1/clientes/{id}",
 		apiOrSession(platformauth.ScopeClientesRead, tenant...)(api.obtenerCliente))
 	mux.Handle("PATCH /api/v1/clientes/{id}",

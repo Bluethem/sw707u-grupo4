@@ -26,13 +26,13 @@ const (
 // Proveedores lista los proveedores soportados, con su sitio para obtener el token.
 var Proveedores = []Info{
 	{ID: Factiliza, Nombre: "Factiliza", Sitio: "https://factiliza.com/", Docs: "https://docs.factiliza.com/api-consulta/endpoint/ruc",
-		Datos: "estado, condición, tipo de contribuyente, dirección"},
+		Datos: "RUC: estado, condición, tipo de contribuyente, dirección · DNI: nombre y dirección", DNI: true},
 	{ID: Zodipe, Nombre: "Zodipe", Sitio: "https://zodipe.com/herramientas/api-consulta-ruc", Docs: "https://zodipe.com/herramientas/api-consulta-ruc",
-		Datos: "estado, condición, dirección (300 consultas/mes gratis)"},
+		Datos: "RUC: estado, condición, dirección (300 consultas/mes gratis) · no consulta DNI"},
 	{ID: ApiPeru, Nombre: "ApiPeruDev", Sitio: "https://apiperu.dev/", Docs: "https://docs.apiperu.dev/referencia/ruc-sunat",
-		Datos: "estado, condición, tipo de contribuyente, actividades económicas, fecha de inscripción"},
+		Datos: "RUC: estado, condición, tipo de contribuyente, actividades económicas · DNI: nombre", DNI: true},
 	{ID: Demo, Nombre: "Demo (RUC ficticios)", Docs: "",
-		Datos: "solo responde los RUC de prueba; para desarrollo, no usar en producción", SinToken: true},
+		Datos: "solo responde los RUC y DNI de prueba; para desarrollo, no usar en producción", SinToken: true, DNI: true},
 }
 
 type Info struct {
@@ -42,6 +42,8 @@ type Info struct {
 	Docs     string `json:"docs,omitempty"`
 	Datos    string `json:"datos"`
 	SinToken bool   `json:"sin_token"`
+	// DNI: también consulta DNI (para clientes de boletas).
+	DNI bool `json:"consulta_dni"`
 }
 
 // Resultado normaliza la respuesta de cualquier proveedor.

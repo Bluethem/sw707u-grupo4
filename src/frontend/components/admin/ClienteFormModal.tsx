@@ -5,6 +5,7 @@ import { Button, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { ClienteItem } from "@/lib/caja-types";
 import { ModalShell } from "./ModalShell";
+import { BuscarDocumento } from "@/components/clientes/BuscarDocumento";
 import { selectFieldStyle } from "./table-styles";
 
 type Mode = "create" | "edit";
@@ -123,7 +124,10 @@ export function ClienteFormModal({ open, mode, clienteId, onClose, onSaved }: Pr
               <span style={labelTextStyle}>Tipo documento</span>
               <select
                 value={tipoDoc}
-                onChange={(ev) => setTipoDoc(ev.target.value as "DNI" | "RUC")}
+                onChange={(ev) => {
+                  setTipoDoc(ev.target.value as "DNI" | "RUC");
+                  setNumero("");
+                }}
                 style={selectFieldStyle}
               >
                 <option value="DNI">DNI</option>
@@ -133,14 +137,19 @@ export function ClienteFormModal({ open, mode, clienteId, onClose, onSaved }: Pr
           ) : (
             <Input label="Tipo documento" value={tipoDoc} readOnly disabled />
           )}
-          <Input
-            label="Número"
-            value={numero}
-            onChange={(ev) => setNumero(ev.target.value)}
-            readOnly={mode === "edit"}
-            disabled={mode === "edit"}
-            required={mode === "create"}
-          />
+          {mode === "create" ? (
+            <BuscarDocumento
+              tipoDoc={tipoDoc}
+              numero={numero}
+              onNumero={setNumero}
+              onEncontrado={(d) => {
+                if (d.nombre) setRazonSocial(d.nombre);
+                if (d.direccion) setDireccion(d.direccion);
+              }}
+            />
+          ) : (
+            <Input label="Número" value={numero} readOnly disabled />
+          )}
           <Input
             label="Razón social / nombre"
             value={razonSocial}

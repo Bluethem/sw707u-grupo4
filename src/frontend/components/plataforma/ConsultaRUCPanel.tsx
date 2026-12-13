@@ -49,7 +49,7 @@ type EstadoConsulta = {
 type UsoDiario = {
   proveedor: string;
   dia: string;
-  origen: "alta" | "prueba";
+  origen: "alta" | "prueba" | "cliente";
   consultas: number;
   exitos: number;
   no_encontrados: number;
@@ -473,7 +473,7 @@ function UsoProveedor({ p, onCambio }: { p: Proveedor; onCambio: (cambio: Cambio
 }
 
 function UsoPorDia({ uso, nombres }: { uso: UsoDiario[]; nombres: Record<string, string> }) {
-  const [origen, setOrigen] = useState<"" | "alta" | "prueba">("");
+  const [origen, setOrigen] = useState<"" | "alta" | "prueba" | "cliente">("");
   const filas = uso.filter((u) => !origen || u.origen === origen);
   // Agrupa por día y proveedor (suma ambos orígenes si no se filtra).
   const clave = (u: UsoDiario) => `${u.dia}|${u.proveedor}`;
@@ -500,9 +500,10 @@ function UsoPorDia({ uso, nombres }: { uso: UsoDiario[]; nombres: Record<string,
     <Card style={{ padding: "var(--spacing-16)", boxShadow: "none", marginBottom: "var(--spacing-16)" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
         <h2 style={{ ...h2, margin: 0 }}>Consultas de los últimos 30 días ({total})</h2>
-        <select value={origen} onChange={(e) => setOrigen(e.target.value as "" | "alta" | "prueba")} style={selectFieldStyle}>
-          <option value="">Altas y pruebas</option>
-          <option value="alta">Solo altas</option>
+        <select value={origen} onChange={(e) => setOrigen(e.target.value as "" | "alta" | "prueba" | "cliente")} style={selectFieldStyle}>
+          <option value="">Todas</option>
+          <option value="alta">Solo altas de empresas</option>
+          <option value="cliente">Solo clientes (DNI/RUC en Caja y Clientes)</option>
           <option value="prueba">Solo pruebas del panel</option>
         </select>
       </div>

@@ -22,6 +22,8 @@ type ConsultaRUCAdmin interface {
 	Probar(ctx context.Context, id, ruc string) (plataformadomain.VerificacionRUC, error)
 	EstadoPadron(ctx context.Context) (postgres.EstadoPadron, error)
 	Uso(ctx context.Context, dias int) ([]postgres.UsoDiario, error)
+	ConsultarRUCCliente(ctx context.Context, ruc string) (postgres.DocumentoCliente, error)
+	ConsultarDNI(ctx context.Context, dni string) (postgres.DocumentoCliente, error)
 }
 
 // URL pública de la Consulta RUC de SUNAT, para la verificación manual.
