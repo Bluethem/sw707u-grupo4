@@ -133,6 +133,58 @@ func TestAPI_ConsultaRUC_ProveedoresYAlta(t *testing.T) {
 		t.Fatalf("manual=%+v", manual)
 	}
 
+	// Contadores: una prueba y dos altas en apiperu hoy; con cupo 3 se agota.
+	res = h.request(t, http.MethodGet, "/api/v1/plataforma/consulta-ruc", superToken, nil)
+	requireStatus(t, res, http.StatusOK)
+	var conUso struct {
+		Proveedores []struct {
+			ID  string `json:"id"`
+			Hoy int    `json:"consultas_hoy"`
+			Mes int    `json:"consultas_mes"`
+		} `json:"proveedores"`
+		Uso []struct {
+			Proveedor string `json:"proveedor"`
+			Origen    string `json:"origen"`
+			Consultas int    `json:"consultas"`
+		} `json:"uso"`
+	}
+	decodeResponse(t, res, &conUso)
+	porOrigen := map[string]int{}
+	for _, u := range conUso.Uso {
+		if u.Proveedor == "apiperu" {
+			porOrigen[u.Origen] += u.Consultas
+		}
+	}
+	if porOrigen["prueba"] != 1 || porOrigen["alta"] != 2 {
+		t.Fatalf("uso apiperu=%v (%+v)", porOrigen, conUso.Uso)
+	}
+	for _, p := range conUso.Proveedores {
+		if p.ID == "apiperu" && (p.Hoy != 3 || p.Mes != 3) {
+			t.Fatalf("contadores apiperu=%+v", p)
+		}
+	}
+	res = h.request(t, http.MethodPatch, "/api/v1/plataforma/consulta-ruc/proveedores/apiperu", superToken,
+		map[string]any{"cupo_mensual": 3})
+	requireStatus(t, res, http.StatusOK)
+	var conCupo struct {
+		CupoAgotado bool `json:"cupo_agotado"`
+	}
+	decodeResponse(t, res, &conCupo)
+	if !conCupo.CupoAgotado {
+		t.Fatal("con 3 consultas y cupo 3 debe figurar agotado")
+	}
+	// Sin cupo, el alta salta apiperu; sin otro proveedor ni padrón queda sin verificar.
+	res = h.request(t, http.MethodPost, "/api/v1/solicitudes-acceso", "", map[string]any{
+		"ruc": "20999900071", "razon_social": "Otra Prueba SAC", "admin_nombre": "Luis",
+		"admin_email": "luis2@prueba.test", "acepta_privacidad": true,
+	})
+	requireStatus(t, res, http.StatusCreated)
+	var apiperuMes int
+	if err := h.pool.QueryRow(context.Background(),
+		`SELECT COALESCE(sum(consultas),0) FROM ruc_proveedor_uso WHERE proveedor = 'apiperu'`).Scan(&apiperuMes); err != nil || apiperuMes != 3 {
+		t.Fatalf("con cupo agotado no debe consultarse apiperu: %d %v", apiperuMes, err)
+	}
+
 	// Con el demo activo, sus RUC ficticios responden sin token.
 	res = h.request(t, http.MethodPatch, "/api/v1/plataforma/consulta-ruc/proveedores/demo", superToken,
 		map[string]any{"activo": true})

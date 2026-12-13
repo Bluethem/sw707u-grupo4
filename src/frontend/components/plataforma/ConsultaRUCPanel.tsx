@@ -19,6 +19,10 @@ type Proveedor = {
   token_final?: string;
   consultas: number;
   errores: number;
+  consultas_hoy: number;
+  consultas_mes: number;
+  cupo_mensual?: number | null;
+  cupo_agotado: boolean;
   ultimo_uso?: string | null;
   ultimo_error?: string;
   ultimo_error_en?: string | null;
@@ -28,7 +32,18 @@ type EstadoConsulta = {
   proveedores: Proveedor[];
   padron: { cargado: boolean; importado_en?: string | null; contribuyentes_aprox: number };
   consulta_sunat_url: string;
+  uso: UsoDiario[];
   rucs_demo: { ruc: string; razon_social: string; estado: string; condicion: string; tipo_contribuyente: string }[];
+};
+
+type UsoDiario = {
+  proveedor: string;
+  dia: string;
+  origen: "alta" | "prueba";
+  consultas: number;
+  exitos: number;
+  no_encontrados: number;
+  errores: number;
 };
 
 const ayuda: React.CSSProperties = { margin: 0, fontSize: "13px", color: "var(--color-warm-gray)" };
@@ -73,7 +88,10 @@ export function ConsultaRUCPanel() {
     void load();
   }, [load]);
 
-  async function guardar(p: Proveedor, cambio: { activo?: boolean; prioridad?: number; token?: string }) {
+  async function guardar(
+    p: Proveedor,
+    cambio: { activo?: boolean; prioridad?: number; token?: string; cupo_mensual?: number },
+  ) {
     setGuardando(p.id);
     setError(undefined);
     try {
@@ -147,7 +165,7 @@ export function ConsultaRUCPanel() {
                 <th style={thStyle}>Activo</th>
                 <th style={thStyle}>Prioridad</th>
                 <th style={thStyle}>Token</th>
-                <th style={thStyle}>Uso</th>
+                <th style={thStyle}>Uso y cupo</th>
               </tr>
             </thead>
             <tbody>
@@ -231,15 +249,7 @@ export function ConsultaRUCPanel() {
                     )}
                   </td>
                   <td style={tdStyle}>
-                    <div style={{ fontSize: "12px" }}>
-                      {p.consultas} consultas · {p.errores} errores
-                    </div>
-                    <div style={{ fontSize: "12px", color: "var(--color-warm-gray)" }}>Último uso: {fecha(p.ultimo_uso)}</div>
-                    {p.ultimo_error ? (
-                      <div style={{ fontSize: "12px", color: "var(--color-error-text)", maxWidth: 260 }}>
-                        {p.ultimo_error}
-                      </div>
-                    ) : null}
+                    <UsoProveedor p={p} onCupo={(cupo) => void guardar(p, { cupo_mensual: cupo })} />
                   </td>
                 </tr>
               ))}
@@ -251,6 +261,8 @@ export function ConsultaRUCPanel() {
           de abajo: desactívalo en producción.
         </p>
       </Card>
+
+      <UsoPorDia uso={estado?.uso ?? []} nombres={Object.fromEntries((estado?.proveedores ?? []).map((p) => [p.id, p.nombre]))} />
 
       <Card style={{ padding: "var(--spacing-16)", boxShadow: "none", marginBottom: "var(--spacing-16)" }}>
         <h2 style={h2}>Probar una consulta</h2>
@@ -323,6 +335,120 @@ export function ConsultaRUCPanel() {
         </table>
       </Card>
     </>
+  );
+}
+
+function UsoProveedor({ p, onCupo }: { p: Proveedor; onCupo: (cupo: number) => void }) {
+  const cupo = p.cupo_mensual ?? 0;
+  const pct = cupo > 0 ? Math.min(100, Math.round((p.consultas_mes / cupo) * 100)) : 0;
+  const color = p.cupo_agotado ? "var(--color-error-text)" : pct >= 80 ? "var(--color-warning-text)" : "var(--color-cyan-edge)";
+  return (
+    <div style={{ fontSize: "12px", minWidth: 200 }}>
+      <div>
+        Hoy <strong>{p.consultas_hoy}</strong> · Mes <strong>{p.consultas_mes}</strong>
+        {cupo > 0 ? ` de ${cupo}` : ""} · Total {p.consultas}
+      </div>
+      {cupo > 0 ? (
+        <div style={{ height: 6, background: "var(--color-stone-border)", borderRadius: 3, margin: "4px 0" }}>
+          <div style={{ width: `${pct}%`, height: "100%", background: color, borderRadius: 3 }} />
+        </div>
+      ) : null}
+      {p.cupo_agotado ? (
+        <div style={{ color: "var(--color-error-text)" }}>Cupo agotado: no se usa en el alta hasta el próximo mes</div>
+      ) : pct >= 80 ? (
+        <div style={{ color: "var(--color-warning-text)" }}>Cupo al {pct}%</div>
+      ) : null}
+      <label style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 4, color: "var(--color-warm-gray)" }}>
+        Cupo mensual
+        <input
+          type="number"
+          min={0}
+          defaultValue={cupo || ""}
+          placeholder="sin límite"
+          style={{ ...selectFieldStyle, width: 90, padding: "2px 6px" }}
+          onBlur={(e) => {
+            const v = e.target.value === "" ? 0 : Number(e.target.value);
+            if (Number.isInteger(v) && v >= 0 && v !== cupo) onCupo(v);
+          }}
+        />
+      </label>
+      <div style={{ color: "var(--color-warm-gray)" }}>
+        Errores {p.errores} · último uso {fecha(p.ultimo_uso)}
+      </div>
+      {p.ultimo_error ? <div style={{ color: "var(--color-error-text)", maxWidth: 260 }}>{p.ultimo_error}</div> : null}
+    </div>
+  );
+}
+
+function UsoPorDia({ uso, nombres }: { uso: UsoDiario[]; nombres: Record<string, string> }) {
+  const [origen, setOrigen] = useState<"" | "alta" | "prueba">("");
+  const filas = uso.filter((u) => !origen || u.origen === origen);
+  // Agrupa por día y proveedor (suma ambos orígenes si no se filtra).
+  const clave = (u: UsoDiario) => `${u.dia}|${u.proveedor}`;
+  const agrupado = new Map<string, UsoDiario>();
+  for (const u of filas) {
+    const k = clave(u);
+    const prev = agrupado.get(k);
+    agrupado.set(
+      k,
+      prev
+        ? {
+            ...prev,
+            consultas: prev.consultas + u.consultas,
+            exitos: prev.exitos + u.exitos,
+            no_encontrados: prev.no_encontrados + u.no_encontrados,
+            errores: prev.errores + u.errores,
+          }
+        : { ...u },
+    );
+  }
+  const lista = [...agrupado.values()];
+  const total = lista.reduce((a, u) => a + u.consultas, 0);
+  return (
+    <Card style={{ padding: "var(--spacing-16)", boxShadow: "none", marginBottom: "var(--spacing-16)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+        <h2 style={{ ...h2, margin: 0 }}>Consultas de los últimos 30 días ({total})</h2>
+        <select value={origen} onChange={(e) => setOrigen(e.target.value as "" | "alta" | "prueba")} style={selectFieldStyle}>
+          <option value="">Altas y pruebas</option>
+          <option value="alta">Solo altas</option>
+          <option value="prueba">Solo pruebas del panel</option>
+        </select>
+      </div>
+      {lista.length === 0 ? (
+        <p style={{ ...ayuda, marginTop: 8 }}>Todavía no hay consultas.</p>
+      ) : (
+        <div style={{ overflowX: "auto", maxHeight: 320, marginTop: 8 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead>
+              <tr>
+                <th style={thStyle}>Día</th>
+                <th style={thStyle}>Fuente</th>
+                <th style={thStyle}>Consultas</th>
+                <th style={thStyle}>Encontrados</th>
+                <th style={thStyle}>No existen</th>
+                <th style={thStyle}>Errores</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lista.map((u) => (
+                <tr key={clave(u)}>
+                  <td style={tdStyle}>{u.dia}</td>
+                  <td style={tdStyle}>{u.proveedor === "padron" ? "Padrón local" : nombres[u.proveedor] ?? u.proveedor}</td>
+                  <td style={tdStyle}>{u.consultas}</td>
+                  <td style={tdStyle}>{u.exitos}</td>
+                  <td style={tdStyle}>{u.no_encontrados}</td>
+                  <td style={{ ...tdStyle, color: u.errores ? "var(--color-error-text)" : undefined }}>{u.errores}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p style={{ ...ayuda, marginTop: 8 }}>
+        Cuenta nuestras llamadas por día de Lima. El cupo real lo fija cada proveedor en su panel; ajusta aquí el cupo mensual
+        para que el alta deje de usar un proveedor antes de agotarlo.
+      </p>
+    </Card>
   );
 }
 

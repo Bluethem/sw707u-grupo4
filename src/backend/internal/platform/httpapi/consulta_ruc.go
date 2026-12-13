@@ -21,6 +21,7 @@ type ConsultaRUCAdmin interface {
 	Actualizar(ctx context.Context, id, actor string, cambio postgres.CambioProveedor) (postgres.ProveedorRUC, error)
 	Probar(ctx context.Context, id, ruc string) (plataformadomain.VerificacionRUC, error)
 	EstadoPadron(ctx context.Context) (postgres.EstadoPadron, error)
+	Uso(ctx context.Context, dias int) ([]postgres.UsoDiario, error)
 }
 
 // URL pública de la Consulta RUC de SUNAT, para la verificación manual.
@@ -41,8 +42,13 @@ func (a *API) obtenerConsultaRUC(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	uso, err := a.consultaRUC.Uso(r.Context(), 30)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"proveedores": proveedores, "padron": padron, "consulta_sunat_url": urlConsultaRUCSunat,
+		"proveedores": proveedores, "padron": padron, "consulta_sunat_url": urlConsultaRUCSunat, "uso": uso,
 		"rucs_demo": rucsDemo(),
 	})
 }
@@ -56,6 +62,8 @@ func (a *API) actualizarProveedorRUC(w http.ResponseWriter, r *http.Request) {
 		Activo    *bool   `json:"activo"`
 		Prioridad *int    `json:"prioridad"`
 		Token     *string `json:"token"`
+		// CupoMensual: 0 quita el límite.
+		CupoMensual *int `json:"cupo_mensual"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
@@ -63,7 +71,7 @@ func (a *API) actualizarProveedorRUC(w http.ResponseWriter, r *http.Request) {
 	current, _ := platformauth.UserFromContext(r.Context())
 	id := r.PathValue("id")
 	p, err := a.consultaRUC.Actualizar(r.Context(), id, current.ID, postgres.CambioProveedor{
-		Activo: input.Activo, Prioridad: input.Prioridad, Token: input.Token,
+		Activo: input.Activo, Prioridad: input.Prioridad, Token: input.Token, CupoMensual: input.CupoMensual,
 	})
 	if err != nil {
 		writeDomainError(w, err)
@@ -75,6 +83,9 @@ func (a *API) actualizarProveedorRUC(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Prioridad != nil {
 		detalle["prioridad"] = *input.Prioridad
+	}
+	if input.CupoMensual != nil {
+		detalle["cupo_mensual"] = *input.CupoMensual
 	}
 	if input.Token != nil {
 		// Nunca el token: solo si se cambió o se quitó.

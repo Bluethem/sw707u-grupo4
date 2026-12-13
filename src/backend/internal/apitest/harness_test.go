@@ -111,7 +111,9 @@ func newHarness(t *testing.T) *harness {
 	}
 	if _, err := pool.Exec(ctx, `
 		UPDATE ruc_proveedores SET activo = false, token_enc = NULL, token_final = '',
-		  consultas = 0, errores = 0, ultimo_uso = NULL, ultimo_error = '', ultimo_error_en = NULL`); err != nil {
+		  consultas = 0, errores = 0, ultimo_uso = NULL, ultimo_error = '', ultimo_error_en = NULL,
+		  cupo_mensual = NULL;
+		DELETE FROM ruc_proveedor_uso`); err != nil {
 		t.Fatalf("limpiar proveedores RUC: %v", err)
 	}
 
