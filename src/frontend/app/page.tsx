@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "@/components/shell/AuthProvider";
-import { homePathForRol } from "@/lib/auth";
+import { destinoInicial } from "@/lib/perfil";
 
 export default function HomePage() {
   const router = useRouter();
@@ -11,7 +11,11 @@ export default function HomePage() {
 
   useEffect(() => {
     if (loading) return;
-    router.replace(me ? homePathForRol(me.rol) : "/login");
+    if (!me) {
+      router.replace("/login");
+      return;
+    }
+    void destinoInicial(me.rol).then((ruta) => router.replace(ruta));
   }, [loading, me, router]);
 
   return null;

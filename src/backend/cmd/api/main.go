@@ -187,6 +187,7 @@ func run() error {
 		FrontendURL:         cfg.FrontendPublicURL,
 		ConsultaRUC:         consultaRUC,
 		Catalogos:           postgres.NewCatalogosPlataforma(pool),
+		Perfiles:            postgres.NewPerfilesRepository(pool),
 		SolicitudesUsuario:  solicitudesUsuarioRepo,
 		Empresas:            empresas,
 		PlatformAdmins:      platformAdminsRepo,

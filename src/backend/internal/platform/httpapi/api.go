@@ -51,6 +51,8 @@ type Dependencies struct {
 	ConsultaRUC ConsultaRUCAdmin
 	// Catalogos: catálogos SUNAT, parámetros de plataforma y límite de cajeros.
 	Catalogos *postgres.CatalogosPlataforma
+	// Perfiles: foto y preferencias de cada persona.
+	Perfiles *postgres.PerfilesRepository
 	// DatosPersonales atiende los derechos ARCO de los clientes (Ley 29733).
 	DatosPersonales DatosPersonalesStore
 	Credenciales    *factapp.CredencialesSunat
@@ -94,6 +96,7 @@ type API struct {
 	datosPersonales     DatosPersonalesStore
 	consultaRUC         ConsultaRUCAdmin
 	catalogos           *postgres.CatalogosPlataforma
+	perfiles            *postgres.PerfilesRepository
 	credenciales        *factapp.CredencialesSunat
 	apiKeys             APIKeysStore
 	solicitudes         *plataformaapp.Service
@@ -123,6 +126,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		datosPersonales:     deps.DatosPersonales,
 		consultaRUC:         deps.ConsultaRUC,
 		catalogos:           deps.Catalogos,
+		perfiles:            deps.Perfiles,
 		apiKeys:             deps.APIKeys,
 		solicitudes:         deps.Solicitudes,
 		solicitudesUsuario:  deps.SolicitudesUsuario,
@@ -192,6 +196,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("POST /api/v1/auth/logout", sinLimite(todos...)(api.logout))
 	mux.Handle("GET /api/v1/auth/me", sinLimite(todos...)(api.me))
 	mux.Handle("PATCH /api/v1/auth/me", session(todos...)(api.actualizarPerfil))
+	mux.Handle("GET /api/v1/auth/me/perfil", sinLimite(todos...)(api.obtenerPerfil))
+	mux.Handle("PUT /api/v1/auth/me/perfil", session(todos...)(api.guardarPerfil))
 	mux.Handle("POST /api/v1/auth/password", session(todos...)(api.cambiarPassword))
 	mux.Handle("GET /api/openapi.json", session(docs...)(api.openapi))
 

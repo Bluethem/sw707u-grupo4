@@ -105,7 +105,7 @@ func newHarness(t *testing.T) *harness {
 			comprobante_lineas, comprobantes, stock_movimientos,
 			productos_stock, productos, series_correlativos, clientes, usuarios,
 			config_catalogo, empresas, solicitudes_acceso, platform_admins,
-			email_outbox, invitaciones, webhook_entregas, auditoria_plataforma
+			email_outbox, invitaciones, webhook_entregas, auditoria_plataforma, perfiles_usuario
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("limpiar Postgres: %v", err)
 	}
@@ -220,6 +220,7 @@ func newHarness(t *testing.T) *harness {
 		DatosPersonales:     postgres.NewDatosPersonalesRepository(pool),
 		ConsultaRUC:         consultaRUC,
 		Catalogos:           postgres.NewCatalogosPlataforma(pool),
+		Perfiles:            postgres.NewPerfilesRepository(pool),
 		APIKeys:             apiKeysRepo,
 		Solicitudes:         solicitudesSvc,
 		SolicitudesUsuario:  solicitudesUsuarioRepo,

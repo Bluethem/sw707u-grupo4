@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useRouter } from "next/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
 import { clearToken, getRol, getToken, setRol as cacheRol } from "@/lib/auth";
+import { olvidarPerfil } from "@/lib/perfil";
 import type { RolUsuario, UsuarioItem } from "@/lib/usuarios";
 export type MeResponse = {
   usuario: UsuarioItem;
@@ -96,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       /* la sesión pudo expirar */
     }
     clearToken();
+    olvidarPerfil();
     setMe(null);
     setRol(null);
     setError(null);

@@ -1,6 +1,9 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
+import { Avatar } from "@/components/shell/Avatar";
+import { rutasDelMenu } from "@/lib/navegacion";
+import { guardarPerfil, reducirImagen, usePerfil, type Preferencias } from "@/lib/perfil";
 import { Button, Card, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { PASSWORD_MIN, ROL_LABEL, type UsuarioItem } from "@/lib/usuarios";
@@ -62,10 +65,12 @@ export function MiCuenta() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-16)", maxWidth: "640px" }}>
       <div>
-        <h1 style={tituloStyle}>Mi cuenta</h1>
-        <p style={ayudaStyle}>Tus datos de acceso a FlowFacture.</p>
+        <h1 style={tituloStyle}>Mi perfil</h1>
+        <p style={ayudaStyle}>Tu foto, tus datos, tu contraseña y cómo quieres ver FlowFacture.</p>
       </div>
+      <FotoPerfil nombre={me.usuario.nombre || me.usuario.email} />
       <DatosPerfil me={me} onNombre={updateUsuario} />
+      <PreferenciasPerfil me={me} />
       <CambiarPassword />
     </div>
   );
@@ -236,6 +241,157 @@ function CambiarPassword() {
           </Button>
         </div>
       </form>
+    </Card>
+  );
+}
+
+function FotoPerfil({ nombre }: { nombre: string }) {
+  const perfil = usePerfil();
+  const input = useRef<HTMLInputElement>(null);
+  const [aviso, setAviso] = useState<Aviso>(null);
+  const [guardando, setGuardando] = useState(false);
+
+  async function elegir(archivo: File | undefined) {
+    if (!archivo) return;
+    setAviso(null);
+    setGuardando(true);
+    try {
+      const reducida = await reducirImagen(archivo);
+      await guardarPerfil({ avatar: reducida });
+      setAviso({ tipo: "ok", texto: "Foto actualizada." });
+    } catch (err) {
+      setAviso({ tipo: "error", texto: err instanceof ApiError ? mensaje(err) : (err as Error).message });
+    } finally {
+      setGuardando(false);
+      if (input.current) input.current.value = "";
+    }
+  }
+
+  async function quitar() {
+    setAviso(null);
+    setGuardando(true);
+    try {
+      await guardarPerfil({ avatar: "" });
+      setAviso({ tipo: "ok", texto: "Foto quitada." });
+    } catch (err) {
+      setAviso({ tipo: "error", texto: mensaje(err) });
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <Card style={{ padding: "var(--spacing-16)", boxShadow: "none" }}>
+      <h2 style={seccionStyle}>Foto</h2>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--spacing-16)", flexWrap: "wrap" }}>
+        <Avatar src={perfil?.avatar} nombre={nombre} size={72} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Button type="button" disabled={guardando} onClick={() => input.current?.click()}>
+              {perfil?.avatar ? "Cambiar foto" : "Subir foto"}
+            </Button>
+            {perfil?.avatar ? (
+              <Button type="button" variant="ghost" disabled={guardando} onClick={() => void quitar()}>
+                Quitar
+              </Button>
+            ) : null}
+          </div>
+          <p style={ayudaStyle}>PNG, JPEG o WebP. Se recorta al centro y se reduce a 160 × 160 px.</p>
+          <input
+            ref={input}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={(e) => void elegir(e.target.files?.[0])}
+          />
+        </div>
+      </div>
+      <div style={{ marginTop: aviso ? "var(--spacing-12)" : 0 }}>
+        <AvisoLinea aviso={aviso} />
+      </div>
+    </Card>
+  );
+}
+
+function PreferenciasPerfil({ me }: { me: MeResponse }) {
+  const perfil = usePerfil();
+  const [aviso, setAviso] = useState<Aviso>(null);
+  const prefs: Preferencias = perfil?.preferencias ?? {};
+  const rutas = rutasDelMenu(me.rol);
+
+  async function cambiar(cambio: Preferencias, texto: string) {
+    setAviso(null);
+    try {
+      await guardarPerfil({ preferencias: cambio });
+      setAviso({ tipo: "ok", texto });
+    } catch (err) {
+      setAviso({ tipo: "error", texto: mensaje(err) });
+    }
+  }
+
+  const selectStyle: React.CSSProperties = {
+    padding: "8px 10px",
+    border: "1px solid var(--color-stone-border)",
+    borderRadius: "var(--radius-inputs)",
+    font: "inherit",
+    background: "var(--color-pure-white)",
+  };
+
+  return (
+    <Card style={{ padding: "var(--spacing-16)", boxShadow: "none" }}>
+      <h2 style={seccionStyle}>Preferencias</h2>
+      <div style={formStyle}>
+        <label style={datoStyle}>
+          <span style={datoLabelStyle}>Página al iniciar sesión</span>
+          <select
+            value={prefs.pagina_inicio ?? ""}
+            disabled={!perfil}
+            style={selectStyle}
+            onChange={(e) => void cambiar({ pagina_inicio: e.target.value }, "Página de inicio guardada.")}
+          >
+            <option value="">La de siempre según tu rol</option>
+            {rutas.map((r) => (
+              <option key={r.href} value={r.href}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: "var(--text-body)" }}>
+          <input
+            type="checkbox"
+            checked={prefs.menu_solo_actual === true}
+            disabled={!perfil}
+            onChange={(e) =>
+              void cambiar(
+                { menu_solo_actual: e.target.checked },
+                e.target.checked ? "El menú mostrará abierta solo la sección actual." : "El menú recordará las secciones que abras.",
+              )
+            }
+          />
+          <span>
+            Menú compacto: abrir solo la sección de la página en la que estoy
+            <span style={{ display: "block", ...ayudaStyle }}>
+              Si lo desactivas, el menú recuerda qué secciones dejaste abiertas o cerradas, también en otros equipos.
+            </span>
+          </span>
+        </label>
+        {(prefs.menu_cerrado?.length ?? 0) > 0 ? (
+          <div>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                window.localStorage.removeItem("ff.menu_cerrado");
+                void cambiar({ menu_cerrado: [] }, "Todas las secciones del menú quedaron abiertas.");
+              }}
+            >
+              Abrir todas las secciones del menú
+            </Button>
+          </div>
+        ) : null}
+        <AvisoLinea aviso={aviso} />
+      </div>
     </Card>
   );
 }
