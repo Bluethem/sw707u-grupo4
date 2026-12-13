@@ -2,6 +2,7 @@ package apitest
 
 import (
 	"context"
+	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -38,9 +39,15 @@ func TestAPI_ConsultaRUC_ProveedoresYAlta(t *testing.T) {
 	defer falso.Close()
 	h.consultaRUC.BaseURLs["apiperu"] = falso.URL
 
-	// Solo el superadmin administra los proveedores.
-	res := h.request(t, http.MethodGet, "/api/v1/plataforma/consulta-ruc", seed.Token, nil)
+	// El superadmin y el administrador administran los proveedores; el cajero no.
+	cajero := h.SeedUsuarioRol(t, seed.EmpresaID, gestiondomain.RolCajero)
+	res := h.request(t, http.MethodGet, "/api/v1/plataforma/consulta-ruc", cajero, nil)
 	requireStatus(t, res, http.StatusForbidden)
+	res = h.request(t, http.MethodGet, "/api/v1/plataforma/consulta-ruc", seed.Token, nil)
+	requireStatus(t, res, http.StatusOK)
+	res = h.request(t, http.MethodPatch, "/api/v1/plataforma/consulta-ruc/proveedores/factiliza", seed.Token,
+		map[string]any{"prioridad": 7})
+	requireStatus(t, res, http.StatusOK)
 	res = h.request(t, http.MethodGet, "/api/v1/plataforma/consulta-ruc", superToken, nil)
 	requireStatus(t, res, http.StatusOK)
 	var estado struct {

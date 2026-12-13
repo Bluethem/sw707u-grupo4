@@ -169,6 +169,9 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	admins := []string{platformauth.RolAdministrador}
 	developers := []string{platformauth.RolDesarrollador}
 	superadmins := []string{platformauth.RolSuperadmin}
+	// Consulta RUC: decisión del dueño de la plataforma, también la administra
+	// el rol administrador (control total; cada cambio queda auditado).
+	consultaRUC := []string{platformauth.RolSuperadmin, platformauth.RolAdministrador}
 	docs := []string{platformauth.RolAdministrador, platformauth.RolDesarrollador, platformauth.RolSuperadmin}
 
 	session := func(roles ...string) func(http.HandlerFunc) http.Handler {
@@ -277,9 +280,9 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("PATCH /api/v1/plataforma/parametros/{clave}", session(superadmins...)(api.actualizarParametro))
 	mux.Handle("GET /api/v1/catalogos-sunat", session(todos...)(api.catalogosSunatHabilitados))
 	mux.Handle("GET /api/v1/usuarios/limite-cajeros", session(admins...)(api.limiteCajerosEmpresa))
-	mux.Handle("GET /api/v1/plataforma/consulta-ruc", session(superadmins...)(api.obtenerConsultaRUC))
-	mux.Handle("PATCH /api/v1/plataforma/consulta-ruc/proveedores/{id}", session(superadmins...)(api.actualizarProveedorRUC))
-	mux.Handle("POST /api/v1/plataforma/consulta-ruc/probar", session(superadmins...)(api.probarConsultaRUC))
+	mux.Handle("GET /api/v1/plataforma/consulta-ruc", session(consultaRUC...)(api.obtenerConsultaRUC))
+	mux.Handle("PATCH /api/v1/plataforma/consulta-ruc/proveedores/{id}", session(consultaRUC...)(api.actualizarProveedorRUC))
+	mux.Handle("POST /api/v1/plataforma/consulta-ruc/probar", session(consultaRUC...)(api.probarConsultaRUC))
 	mux.Handle("POST /api/v1/plataforma/solicitudes/{id}/verificacion-ruc", session(superadmins...)(api.verificarRUCManual))
 
 	// Solicitudes de desarrollador: las gestiona el admin del tenant.

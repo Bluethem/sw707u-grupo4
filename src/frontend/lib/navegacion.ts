@@ -37,6 +37,7 @@ export function seccionesPara(rol: RolUsuario | null): Seccion[] {
     items: [
       { href: "/admin/empresa", label: "Empresa" },
       { href: "/admin/configuracion", label: "Configuración" },
+      { href: "/admin/consulta-ruc", label: "Consulta RUC (APIs)" },
       { href: "/developers/docs", label: "Documentación" },
     ],
   };
