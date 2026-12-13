@@ -185,6 +185,43 @@ func TestAPI_ConsultaRUC_ProveedoresYAlta(t *testing.T) {
 		t.Fatalf("con cupo agotado no debe consultarse apiperu: %d %v", apiperuMes, err)
 	}
 
+	// Límite diario: con 1 consulta de demo al día, la segunda prueba da 429.
+	res = h.request(t, http.MethodPatch, "/api/v1/plataforma/consulta-ruc/proveedores/demo", superToken,
+		map[string]any{"limite_diario": 1, "reportado_total": 300, "reportado_restante": 250})
+	requireStatus(t, res, http.StatusOK)
+	res = h.request(t, http.MethodPost, "/api/v1/plataforma/consulta-ruc/probar", superToken,
+		map[string]any{"proveedor": "demo", "ruc": "20999900012"})
+	requireStatus(t, res, http.StatusOK)
+	res = h.request(t, http.MethodPost, "/api/v1/plataforma/consulta-ruc/probar", superToken,
+		map[string]any{"proveedor": "demo", "ruc": "20999900012"})
+	requireStatus(t, res, http.StatusTooManyRequests)
+	res = h.request(t, http.MethodGet, "/api/v1/plataforma/consulta-ruc", superToken, nil)
+	requireStatus(t, res, http.StatusOK)
+	var conLimite struct {
+		Proveedores []struct {
+			ID        string `json:"id"`
+			LimiteHoy bool   `json:"limite_diario_alcanzado"`
+			Reportado *struct {
+				Restante         int    `json:"restante"`
+				RestanteEstimado int    `json:"restante_estimado"`
+				Fuente           string `json:"fuente"`
+			} `json:"cupo_reportado"`
+		} `json:"proveedores"`
+	}
+	decodeResponse(t, res, &conLimite)
+	for _, p := range conLimite.Proveedores {
+		if p.ID != "demo" {
+			continue
+		}
+		if !p.LimiteHoy || p.Reportado == nil || p.Reportado.Fuente != "manual" ||
+			p.Reportado.Restante != 250 || p.Reportado.RestanteEstimado != 249 {
+			t.Fatalf("demo=%+v reportado=%+v", p, p.Reportado)
+		}
+	}
+	res = h.request(t, http.MethodPatch, "/api/v1/plataforma/consulta-ruc/proveedores/demo", superToken,
+		map[string]any{"limite_diario": 0})
+	requireStatus(t, res, http.StatusOK)
+
 	// Con el demo activo, sus RUC ficticios responden sin token.
 	res = h.request(t, http.MethodPatch, "/api/v1/plataforma/consulta-ruc/proveedores/demo", superToken,
 		map[string]any{"activo": true})

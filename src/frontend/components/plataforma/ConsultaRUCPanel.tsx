@@ -23,6 +23,15 @@ type Proveedor = {
   consultas_mes: number;
   cupo_mensual?: number | null;
   cupo_agotado: boolean;
+  limite_diario?: number | null;
+  limite_diario_alcanzado: boolean;
+  cupo_reportado?: {
+    total?: number | null;
+    restante: number;
+    en: string;
+    fuente: "cabeceras" | "manual";
+    restante_estimado: number;
+  } | null;
   ultimo_uso?: string | null;
   ultimo_error?: string;
   ultimo_error_en?: string | null;
@@ -90,7 +99,15 @@ export function ConsultaRUCPanel() {
 
   async function guardar(
     p: Proveedor,
-    cambio: { activo?: boolean; prioridad?: number; token?: string; cupo_mensual?: number },
+    cambio: {
+      activo?: boolean;
+      prioridad?: number;
+      token?: string;
+      cupo_mensual?: number;
+      limite_diario?: number;
+      reportado_total?: number;
+      reportado_restante?: number;
+    },
   ) {
     setGuardando(p.id);
     setError(undefined);
@@ -249,7 +266,7 @@ export function ConsultaRUCPanel() {
                     )}
                   </td>
                   <td style={tdStyle}>
-                    <UsoProveedor p={p} onCupo={(cupo) => void guardar(p, { cupo_mensual: cupo })} />
+                    <UsoProveedor p={p} onCambio={(cambio) => void guardar(p, cambio)} />
                   </td>
                 </tr>
               ))}
@@ -338,41 +355,114 @@ export function ConsultaRUCPanel() {
   );
 }
 
-function UsoProveedor({ p, onCupo }: { p: Proveedor; onCupo: (cupo: number) => void }) {
-  const cupo = p.cupo_mensual ?? 0;
-  const pct = cupo > 0 ? Math.min(100, Math.round((p.consultas_mes / cupo) * 100)) : 0;
-  const color = p.cupo_agotado ? "var(--color-error-text)" : pct >= 80 ? "var(--color-warning-text)" : "var(--color-cyan-edge)";
+const panelProveedor: Record<string, string> = {
+  apiperu: "https://app.apiperu.dev",
+  factiliza: "https://app.factiliza.com",
+  zodipe: "https://zodipe.com/cuenta",
+};
+
+type CambioUso = { cupo_mensual?: number; limite_diario?: number; reportado_total?: number; reportado_restante?: number };
+
+function CampoLimite({ etiqueta, valor, onGuardar }: { etiqueta: string; valor: number; onGuardar: (v: number) => void }) {
   return (
-    <div style={{ fontSize: "12px", minWidth: 200 }}>
+    <label style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 4, color: "var(--color-warm-gray)" }}>
+      <span style={{ minWidth: 92 }}>{etiqueta}</span>
+      <input
+        type="number"
+        min={0}
+        defaultValue={valor || ""}
+        placeholder="sin límite"
+        style={{ ...selectFieldStyle, width: 90, padding: "2px 6px" }}
+        onBlur={(e) => {
+          const v = e.target.value === "" ? 0 : Number(e.target.value);
+          if (Number.isInteger(v) && v >= 0 && v !== valor) onGuardar(v);
+        }}
+      />
+    </label>
+  );
+}
+
+function Barra({ usado, tope, agotado }: { usado: number; tope: number; agotado: boolean }) {
+  const pct = tope > 0 ? Math.min(100, Math.round((usado / tope) * 100)) : 0;
+  const color = agotado ? "var(--color-error-text)" : pct >= 80 ? "var(--color-warning-text)" : "var(--color-cyan-edge)";
+  return (
+    <div style={{ height: 6, background: "var(--color-stone-border)", borderRadius: 3, margin: "3px 0" }}>
+      <div style={{ width: `${pct}%`, height: "100%", background: color, borderRadius: 3 }} />
+    </div>
+  );
+}
+
+function UsoProveedor({ p, onCambio }: { p: Proveedor; onCambio: (cambio: CambioUso) => void }) {
+  const cupo = p.cupo_mensual ?? 0;
+  const diario = p.limite_diario ?? 0;
+  const rep = p.cupo_reportado;
+  const [anotando, setAnotando] = useState(false);
+  const [total, setTotal] = useState("");
+  const [restante, setRestante] = useState("");
+  const esDemo = p.id === "demo";
+  return (
+    <div style={{ fontSize: "12px", minWidth: 240 }}>
       <div>
-        Hoy <strong>{p.consultas_hoy}</strong> · Mes <strong>{p.consultas_mes}</strong>
+        Hoy <strong>{p.consultas_hoy}</strong>
+        {diario > 0 ? ` de ${diario}` : ""} · Mes <strong>{p.consultas_mes}</strong>
         {cupo > 0 ? ` de ${cupo}` : ""} · Total {p.consultas}
       </div>
-      {cupo > 0 ? (
-        <div style={{ height: 6, background: "var(--color-stone-border)", borderRadius: 3, margin: "4px 0" }}>
-          <div style={{ width: `${pct}%`, height: "100%", background: color, borderRadius: 3 }} />
-        </div>
+      {diario > 0 ? <Barra usado={p.consultas_hoy} tope={diario} agotado={p.limite_diario_alcanzado} /> : null}
+      {cupo > 0 ? <Barra usado={p.consultas_mes} tope={cupo} agotado={p.cupo_agotado} /> : null}
+      {p.limite_diario_alcanzado ? (
+        <div style={{ color: "var(--color-error-text)" }}>Límite de hoy alcanzado: se retoma mañana</div>
       ) : null}
       {p.cupo_agotado ? (
-        <div style={{ color: "var(--color-error-text)" }}>Cupo agotado: no se usa en el alta hasta el próximo mes</div>
-      ) : pct >= 80 ? (
-        <div style={{ color: "var(--color-warning-text)" }}>Cupo al {pct}%</div>
+        <div style={{ color: "var(--color-error-text)" }}>Cupo del mes agotado: se retoma el próximo mes</div>
       ) : null}
-      <label style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 4, color: "var(--color-warm-gray)" }}>
-        Cupo mensual
-        <input
-          type="number"
-          min={0}
-          defaultValue={cupo || ""}
-          placeholder="sin límite"
-          style={{ ...selectFieldStyle, width: 90, padding: "2px 6px" }}
-          onBlur={(e) => {
-            const v = e.target.value === "" ? 0 : Number(e.target.value);
-            if (Number.isInteger(v) && v >= 0 && v !== cupo) onCupo(v);
-          }}
-        />
-      </label>
-      <div style={{ color: "var(--color-warm-gray)" }}>
+      <CampoLimite etiqueta="Límite diario" valor={diario} onGuardar={(v) => onCambio({ limite_diario: v })} />
+      <CampoLimite etiqueta="Cupo mensual" valor={cupo} onGuardar={(v) => onCambio({ cupo_mensual: v })} />
+
+      {!esDemo ? (
+        <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--color-stone-border)" }}>
+          <div style={{ fontWeight: 600 }}>Consumo según {p.nombre}</div>
+          {rep ? (
+            <>
+              <div>
+                Restan <strong>{rep.restante_estimado}</strong>
+                {rep.total ? ` de ${rep.total}` : ""}
+                {rep.restante_estimado !== rep.restante ? ` (informó ${rep.restante})` : ""}
+              </div>
+              {rep.total ? <Barra usado={rep.total - rep.restante_estimado} tope={rep.total} agotado={rep.restante_estimado === 0} /> : null}
+              <div style={{ color: "var(--color-warm-gray)" }}>
+                {rep.fuente === "cabeceras" ? "Lo informa su API en cada consulta" : "Anotado desde su web"} · {fecha(rep.en)}
+              </div>
+            </>
+          ) : (
+            <div style={{ color: "var(--color-warm-gray)" }}>
+              {p.id === "zodipe" ? "Se actualiza solo con la próxima consulta." : "Su API no informa el consumo: anótalo desde su panel web."}
+            </div>
+          )}
+          {p.id !== "zodipe" ? (
+            anotando ? (
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+                <input type="number" min={0} placeholder="Plan" value={total} onChange={(e) => setTotal(e.target.value)}
+                  style={{ ...selectFieldStyle, width: 70, padding: "2px 6px" }} />
+                <input type="number" min={0} placeholder="Restan" value={restante} onChange={(e) => setRestante(e.target.value)}
+                  style={{ ...selectFieldStyle, width: 70, padding: "2px 6px" }} />
+                <button type="button" style={{ fontSize: 12 }} disabled={restante === ""}
+                  onClick={() => {
+                    onCambio({ reportado_restante: Number(restante), ...(total ? { reportado_total: Number(total) } : {}) });
+                    setAnotando(false);
+                  }}>Guardar</button>
+                <button type="button" style={{ fontSize: 12 }} onClick={() => setAnotando(false)}>Cancelar</button>
+              </div>
+            ) : (
+              <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                <button type="button" style={{ fontSize: 12 }} onClick={() => setAnotando(true)}>Anotar consumo</button>
+                <a href={panelProveedor[p.id] ?? p.sitio} target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>Abrir su panel</a>
+              </div>
+            )
+          ) : null}
+        </div>
+      ) : null}
+
+      <div style={{ color: "var(--color-warm-gray)", marginTop: 4 }}>
         Errores {p.errores} · último uso {fecha(p.ultimo_uso)}
       </div>
       {p.ultimo_error ? <div style={{ color: "var(--color-error-text)", maxWidth: 260 }}>{p.ultimo_error}</div> : null}

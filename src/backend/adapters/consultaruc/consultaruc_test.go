@@ -35,6 +35,10 @@ func servidor(t *testing.T, respuestas map[string]struct {
 			w.WriteHeader(http.StatusTeapot)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/api/v1/ruc/") {
+			w.Header().Set("X-Cupo-Mensual", "300")
+			w.Header().Set("X-Cupo-Restante", "287")
+		}
 		w.WriteHeader(resp.status)
 		_, _ = io.WriteString(w, resp.body)
 	}))
@@ -77,6 +81,9 @@ func TestZodipe(t *testing.T) {
 	r, err := c.Consultar(context.Background(), "20330791412")
 	if err != nil || r.RazonSocial != "ORYGEN PERU S.A.A." || r.Estado != "ACTIVO" || r.TipoContribuyente != "" {
 		t.Fatalf("r=%+v err=%v", r, err)
+	}
+	if cupo := c.(consultaruc.InformaCupo).UltimoCupo(); cupo == nil || cupo.Mensual != 300 || cupo.Restante != 287 {
+		t.Fatalf("cupo=%+v", cupo)
 	}
 	if _, err := c.Consultar(context.Background(), "20999999991"); !errors.Is(err, consultaruc.ErrNoEncontrado) {
 		t.Fatalf("no encontrado: %v", err)

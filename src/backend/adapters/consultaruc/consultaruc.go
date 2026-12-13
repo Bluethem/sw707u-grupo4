@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -65,7 +66,22 @@ var (
 	ErrCuota = errors.New("cuota del proveedor agotada")
 	// ErrNoDisponible: error temporal del proveedor o de SUNAT.
 	ErrNoDisponible = errors.New("proveedor no disponible")
+	// ErrLimiteLocal: se alcanzó el límite diario o mensual que fijamos nosotros.
+	ErrLimiteLocal = errors.New("límite de consultas alcanzado")
 )
+
+// Cupo es lo que el proveedor informa de su plan (hoy solo Zodipe, en las
+// cabeceras X-Cupo-Mensual y X-Cupo-Restante).
+type Cupo struct {
+	Mensual  int
+	Restante int
+}
+
+// InformaCupo lo implementan los clientes que reciben el cupo del proveedor.
+// Devuelve nil si la última respuesta no lo trajo.
+type InformaCupo interface {
+	UltimoCupo() *Cupo
+}
 
 // Cliente consulta un proveedor.
 type Cliente interface {
@@ -144,6 +160,21 @@ type zodipe struct {
 	http  *http.Client
 	token string
 	base  string
+	cupo  *Cupo
+}
+
+func (z *zodipe) UltimoCupo() *Cupo { return z.cupo }
+
+func leerCupo(h http.Header) *Cupo {
+	if h == nil {
+		return nil
+	}
+	mensual, err1 := strconv.Atoi(strings.TrimSpace(h.Get("X-Cupo-Mensual")))
+	restante, err2 := strconv.Atoi(strings.TrimSpace(h.Get("X-Cupo-Restante")))
+	if err1 != nil || err2 != nil {
+		return nil
+	}
+	return &Cupo{Mensual: mensual, Restante: restante}
 }
 
 func (z *zodipe) Consultar(ctx context.Context, ruc string) (Resultado, error) {
@@ -155,7 +186,10 @@ func (z *zodipe) Consultar(ctx context.Context, ruc string) (Resultado, error) {
 		Condicion   string  `json:"condicion"`
 		Direccion   *string `json:"direccion"`
 	}
-	status, err := pedir(ctx, z.http, http.MethodGet, z.base+"/api/v1/ruc/"+ruc, z.token, nil, &out)
+	status, cab, err := pedirConCabeceras(ctx, z.http, http.MethodGet, z.base+"/api/v1/ruc/"+ruc, z.token, nil, &out)
+	if c := leerCupo(cab); c != nil {
+		z.cupo = c
+	}
 	if err != nil {
 		return Resultado{}, err
 	}
@@ -228,17 +262,22 @@ func (a *apiperu) Consultar(ctx context.Context, ruc string) (Resultado, error) 
 // --- utilidades ------------------------------------------------------------
 
 func pedir(ctx context.Context, c *http.Client, metodo, url, token string, cuerpo any, out any) (int, error) {
+	status, _, err := pedirConCabeceras(ctx, c, metodo, url, token, cuerpo, out)
+	return status, err
+}
+
+func pedirConCabeceras(ctx context.Context, c *http.Client, metodo, url, token string, cuerpo any, out any) (int, http.Header, error) {
 	var body io.Reader
 	if cuerpo != nil {
 		b, err := json.Marshal(cuerpo)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		body = strings.NewReader(string(b))
 	}
 	req, err := http.NewRequestWithContext(ctx, metodo, url, body)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if cuerpo != nil {
@@ -249,17 +288,17 @@ func pedir(ctx context.Context, c *http.Client, metodo, url, token string, cuerp
 	}
 	res, err := c.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrNoDisponible, err)
+		return 0, nil, fmt.Errorf("%w: %v", ErrNoDisponible, err)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
-		return res.StatusCode, fmt.Errorf("%w: %v", ErrNoDisponible, err)
+		return res.StatusCode, res.Header, fmt.Errorf("%w: %v", ErrNoDisponible, err)
 	}
 	if len(raw) > 0 && json.Unmarshal(raw, out) != nil && res.StatusCode == http.StatusOK {
-		return res.StatusCode, fmt.Errorf("%w: respuesta no es JSON", ErrNoDisponible)
+		return res.StatusCode, res.Header, fmt.Errorf("%w: respuesta no es JSON", ErrNoDisponible)
 	}
-	return res.StatusCode, nil
+	return res.StatusCode, res.Header, nil
 }
 
 func errorPorEstado(status int, mensaje string) error {

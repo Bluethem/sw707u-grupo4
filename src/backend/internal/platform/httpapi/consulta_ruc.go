@@ -62,8 +62,12 @@ func (a *API) actualizarProveedorRUC(w http.ResponseWriter, r *http.Request) {
 		Activo    *bool   `json:"activo"`
 		Prioridad *int    `json:"prioridad"`
 		Token     *string `json:"token"`
-		// CupoMensual: 0 quita el límite.
-		CupoMensual *int `json:"cupo_mensual"`
+		// CupoMensual y LimiteDiario: 0 quita el límite.
+		CupoMensual  *int `json:"cupo_mensual"`
+		LimiteDiario *int `json:"limite_diario"`
+		// Consumo visto en la web del proveedor (anotado a mano).
+		ReportadoTotal    *int `json:"reportado_total"`
+		ReportadoRestante *int `json:"reportado_restante"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
@@ -72,6 +76,7 @@ func (a *API) actualizarProveedorRUC(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	p, err := a.consultaRUC.Actualizar(r.Context(), id, current.ID, postgres.CambioProveedor{
 		Activo: input.Activo, Prioridad: input.Prioridad, Token: input.Token, CupoMensual: input.CupoMensual,
+		LimiteDiario: input.LimiteDiario, ReportadoTotal: input.ReportadoTotal, ReportadoRestante: input.ReportadoRestante,
 	})
 	if err != nil {
 		writeDomainError(w, err)
@@ -86,6 +91,12 @@ func (a *API) actualizarProveedorRUC(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.CupoMensual != nil {
 		detalle["cupo_mensual"] = *input.CupoMensual
+	}
+	if input.LimiteDiario != nil {
+		detalle["limite_diario"] = *input.LimiteDiario
+	}
+	if input.ReportadoRestante != nil {
+		detalle["reportado_restante"] = *input.ReportadoRestante
 	}
 	if input.Token != nil {
 		// Nunca el token: solo si se cambió o se quitó.
@@ -115,6 +126,10 @@ func (a *API) probarConsultaRUC(w http.ResponseWriter, r *http.Request) {
 	v, err := a.consultaRUC.Probar(r.Context(), input.Proveedor, ruc)
 	if errors.Is(err, plataformadomain.ErrPadronNoDisponible) {
 		writeError(w, http.StatusConflict, "no hay padrón importado ni proveedor que responda")
+		return
+	}
+	if errors.Is(err, consultaruc.ErrLimiteLocal) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": err.Error()})
 		return
 	}
 	if err != nil {

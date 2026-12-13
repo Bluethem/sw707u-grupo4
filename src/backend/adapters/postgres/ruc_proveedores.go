@@ -21,21 +21,25 @@ import (
 // ProveedorRUC es la configuración de un proveedor, sin el token.
 type ProveedorRUC struct {
 	consultaruc.Info
-	Activo         bool       `json:"activo"`
-	Prioridad      int        `json:"prioridad"`
-	TieneToken     bool       `json:"tiene_token"`
-	TokenFinal     string     `json:"token_final,omitempty"`
-	Consultas      int64      `json:"consultas"`
-	Errores        int64      `json:"errores"`
-	Hoy            int64      `json:"consultas_hoy"`
-	Mes            int64      `json:"consultas_mes"`
-	CupoMensual    *int       `json:"cupo_mensual,omitempty"`
-	CupoAgotado    bool       `json:"cupo_agotado"`
-	UltimoUso      *time.Time `json:"ultimo_uso,omitempty"`
-	UltimoError    string     `json:"ultimo_error,omitempty"`
-	UltimoErrorEn  *time.Time `json:"ultimo_error_en,omitempty"`
-	ActualizadoEn  time.Time  `json:"actualizado_en"`
-	ActualizadoPor string     `json:"actualizado_por,omitempty"`
+	Activo       bool   `json:"activo"`
+	Prioridad    int    `json:"prioridad"`
+	TieneToken   bool   `json:"tiene_token"`
+	TokenFinal   string `json:"token_final,omitempty"`
+	Consultas    int64  `json:"consultas"`
+	Errores      int64  `json:"errores"`
+	Hoy          int64  `json:"consultas_hoy"`
+	Mes          int64  `json:"consultas_mes"`
+	CupoMensual  *int   `json:"cupo_mensual,omitempty"`
+	CupoAgotado  bool   `json:"cupo_agotado"`
+	LimiteDiario *int   `json:"limite_diario,omitempty"`
+	LimiteHoy    bool   `json:"limite_diario_alcanzado"`
+	// Consumo según el proveedor: cabeceras (Zodipe) o anotado a mano desde su web.
+	Reportado      *CupoReportado `json:"cupo_reportado,omitempty"`
+	UltimoUso      *time.Time     `json:"ultimo_uso,omitempty"`
+	UltimoError    string         `json:"ultimo_error,omitempty"`
+	UltimoErrorEn  *time.Time     `json:"ultimo_error_en,omitempty"`
+	ActualizadoEn  time.Time      `json:"actualizado_en"`
+	ActualizadoPor string         `json:"actualizado_por,omitempty"`
 }
 
 // CambioProveedor: campos nil no se tocan. Token "" borra el token.
@@ -43,8 +47,22 @@ type CambioProveedor struct {
 	Activo    *bool
 	Prioridad *int
 	Token     *string
-	// CupoMensual: 0 quita el límite.
-	CupoMensual *int
+	// CupoMensual y LimiteDiario: 0 quita el límite.
+	CupoMensual  *int
+	LimiteDiario *int
+	// Reporte manual del consumo visto en la web del proveedor.
+	ReportadoTotal    *int
+	ReportadoRestante *int
+}
+
+// CupoReportado es el consumo que informa el propio proveedor.
+type CupoReportado struct {
+	Total    *int      `json:"total,omitempty"`
+	Restante int       `json:"restante"`
+	En       time.Time `json:"en"`
+	Fuente   string    `json:"fuente"` // cabeceras | manual
+	// RestanteEstimado descuenta nuestras consultas desde el reporte.
+	RestanteEstimado int `json:"restante_estimado"`
 }
 
 // UsoDiario es el uso de una fuente en un día de Lima.
@@ -95,8 +113,8 @@ func (c *ConsultaRUC) Consultar(ctx context.Context, ruc string) (plataformadoma
 		return plataformadomain.VerificacionRUC{}, err
 	}
 	for _, p := range activos {
-		if p.cupoAgotado {
-			log.Printf("consulta ruc: proveedor %s sin cupo mensual; se salta", p.ID)
+		if p.limitado != "" {
+			log.Printf("consulta ruc: proveedor %s se salta: %s", p.ID, p.limitado)
 			continue
 		}
 		v, err := c.consultarCon(ctx, p, ruc, OrigenAlta)
@@ -153,13 +171,17 @@ func (c *ConsultaRUC) Probar(ctx context.Context, id, ruc string) (plataformadom
 }
 
 type proveedorCargado struct {
-	ID          string
-	token       string
-	info        consultaruc.Info
-	cupoAgotado bool
+	ID    string
+	token string
+	info  consultaruc.Info
+	// limitado explica por qué no se puede consultar (límite diario o mensual).
+	limitado string
 }
 
 func (c *ConsultaRUC) consultarCon(ctx context.Context, p proveedorCargado, ruc, origen string) (plataformadomain.VerificacionRUC, error) {
+	if p.limitado != "" {
+		return plataformadomain.VerificacionRUC{}, fmt.Errorf("%w: %s", consultaruc.ErrLimiteLocal, p.limitado)
+	}
 	if p.token == "" && !p.info.SinToken {
 		return plataformadomain.VerificacionRUC{}, fmt.Errorf("%w: el proveedor %s no tiene token", consultaruc.ErrToken, p.ID)
 	}
@@ -170,6 +192,11 @@ func (c *ConsultaRUC) consultarCon(ctx context.Context, p proveedorCargado, ruc,
 	r, err := cliente.Consultar(ctx, ruc)
 	if errors.Is(err, consultaruc.ErrNoAplica) {
 		return plataformadomain.VerificacionRUC{}, err
+	}
+	if ic, ok := cliente.(consultaruc.InformaCupo); ok {
+		if cupo := ic.UltimoCupo(); cupo != nil {
+			c.guardarCupoReportado(ctx, p.ID, &cupo.Mensual, cupo.Restante, "cabeceras")
+		}
 	}
 	c.registrar(ctx, p.ID, origen, err)
 	if errors.Is(err, consultaruc.ErrNoEncontrado) {
@@ -223,6 +250,17 @@ func (c *ConsultaRUC) registrar(ctx context.Context, id, origen string, err erro
 	}
 }
 
+// guardarCupoReportado anota el consumo que informa el proveedor. La base es
+// el total de consultas después de esta (registrar ya la sumó).
+func (c *ConsultaRUC) guardarCupoReportado(ctx context.Context, id string, total *int, restante int, fuente string) {
+	if _, err := c.pool.Exec(context.WithoutCancel(ctx), `
+		UPDATE ruc_proveedores SET cupo_reportado_total = $2, cupo_reportado_restante = $3,
+		  cupo_reportado_en = now(), cupo_reportado_fuente = $4, cupo_reportado_base = consultas
+		WHERE id = $1`, id, total, restante, fuente); err != nil {
+		log.Printf("consulta ruc: guardar cupo de %s: %v", id, err)
+	}
+}
+
 // Uso devuelve el uso diario de los últimos días (incluido hoy), más reciente primero.
 func (c *ConsultaRUC) Uso(ctx context.Context, dias int) ([]UsoDiario, error) {
 	if dias <= 0 || dias > 366 {
@@ -245,10 +283,11 @@ func (c *ConsultaRUC) Uso(ctx context.Context, dias int) ([]UsoDiario, error) {
 
 func (c *ConsultaRUC) cargar(ctx context.Context, soloActivos bool) ([]proveedorCargado, error) {
 	rows, err := c.pool.Query(ctx, `
-		SELECT p.id, p.token_enc,
-		       p.cupo_mensual IS NOT NULL AND p.cupo_mensual > 0 AND COALESCE((
-		         SELECT sum(u.consultas) FROM ruc_proveedor_uso u
-		         WHERE u.proveedor = p.id AND u.dia >= date_trunc('month', `+diaLima+`)::date), 0) >= p.cupo_mensual
+		SELECT p.id, p.token_enc, p.limite_diario, p.cupo_mensual,
+		       COALESCE((SELECT sum(u.consultas) FROM ruc_proveedor_uso u
+		                 WHERE u.proveedor = p.id AND u.dia = `+diaLima+`), 0),
+		       COALESCE((SELECT sum(u.consultas) FROM ruc_proveedor_uso u
+		                 WHERE u.proveedor = p.id AND u.dia >= date_trunc('month', `+diaLima+`)::date), 0)
 		FROM ruc_proveedores p
 		WHERE NOT $1 OR p.activo ORDER BY p.prioridad, p.id`, soloActivos)
 	if err != nil {
@@ -259,15 +298,16 @@ func (c *ConsultaRUC) cargar(ctx context.Context, soloActivos bool) ([]proveedor
 	for rows.Next() {
 		var id string
 		var enc []byte
-		var agotado bool
-		if err := rows.Scan(&id, &enc, &agotado); err != nil {
+		var diario, mensual *int
+		var hoy, mes int64
+		if err := rows.Scan(&id, &enc, &diario, &mensual, &hoy, &mes); err != nil {
 			return nil, err
 		}
 		info, ok := infoProveedor(id)
 		if !ok {
 			continue
 		}
-		p := proveedorCargado{ID: id, info: info, cupoAgotado: agotado}
+		p := proveedorCargado{ID: id, info: info, limitado: motivoLimite(diario, mensual, hoy, mes)}
 		if len(enc) > 0 {
 			if c.cipher == nil {
 				log.Printf("consulta ruc: %s tiene token pero falta SECRETS_MASTER_KEY", id)
@@ -291,17 +331,33 @@ func (c *ConsultaRUC) Listar(ctx context.Context) ([]ProveedorRUC, error) {
 		                 WHERE u.proveedor = p.id AND u.dia = `+diaLima+`), 0),
 		       COALESCE((SELECT sum(u.consultas) FROM ruc_proveedor_uso u
 		                 WHERE u.proveedor = p.id AND u.dia >= date_trunc('month', `+diaLima+`)::date), 0),
-		       p.cupo_mensual
+		       p.cupo_mensual, p.limite_diario,
+		       p.cupo_reportado_total, p.cupo_reportado_restante, p.cupo_reportado_en, p.cupo_reportado_fuente,
+		       p.cupo_reportado_base
 		FROM ruc_proveedores p ORDER BY p.prioridad, p.id`)
 	if err != nil {
 		return nil, fmt.Errorf("listar proveedores ruc: %w", err)
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ProveedorRUC, error) {
 		var p ProveedorRUC
+		var repTotal, repRestante *int
+		var repEn *time.Time
+		var repFuente string
+		var repBase int64
 		err := row.Scan(&p.ID, &p.Activo, &p.Prioridad, &p.TieneToken, &p.TokenFinal, &p.Consultas, &p.Errores,
 			&p.UltimoUso, &p.UltimoError, &p.UltimoErrorEn, &p.ActualizadoEn, &p.ActualizadoPor,
-			&p.Hoy, &p.Mes, &p.CupoMensual)
+			&p.Hoy, &p.Mes, &p.CupoMensual, &p.LimiteDiario,
+			&repTotal, &repRestante, &repEn, &repFuente, &repBase)
 		p.CupoAgotado = p.CupoMensual != nil && *p.CupoMensual > 0 && p.Mes >= int64(*p.CupoMensual)
+		p.LimiteHoy = p.LimiteDiario != nil && *p.LimiteDiario > 0 && p.Hoy >= int64(*p.LimiteDiario)
+		if repRestante != nil && repEn != nil {
+			est := int64(*repRestante) - (p.Consultas - repBase)
+			if est < 0 {
+				est = 0
+			}
+			p.Reportado = &CupoReportado{Total: repTotal, Restante: *repRestante, En: *repEn, Fuente: repFuente,
+				RestanteEstimado: int(est)}
+		}
 		if info, ok := infoProveedor(p.ID); ok {
 			id := p.ID
 			p.Info = info
@@ -338,8 +394,11 @@ func (c *ConsultaRUC) Actualizar(ctx context.Context, id, actor string, cambio C
 			}
 		}
 	}
-	if cambio.CupoMensual != nil && (*cambio.CupoMensual < 0 || *cambio.CupoMensual > 10_000_000) {
-		return ProveedorRUC{}, fmt.Errorf("%w: cupo mensual entre 0 y 10000000", gestiondomain.ErrInvalido)
+	for nombre, v := range map[string]*int{"cupo mensual": cambio.CupoMensual, "límite diario": cambio.LimiteDiario,
+		"total reportado": cambio.ReportadoTotal, "restante reportado": cambio.ReportadoRestante} {
+		if v != nil && (*v < 0 || *v > 10_000_000) {
+			return ProveedorRUC{}, fmt.Errorf("%w: %s entre 0 y 10000000", gestiondomain.ErrInvalido, nombre)
+		}
 	}
 	if cambio.Prioridad != nil && (*cambio.Prioridad < 0 || *cambio.Prioridad > 1000) {
 		return ProveedorRUC{}, fmt.Errorf("%w: prioridad entre 0 y 1000", gestiondomain.ErrInvalido)
@@ -352,13 +411,17 @@ func (c *ConsultaRUC) Actualizar(ctx context.Context, id, actor string, cambio C
 		  token_final = CASE WHEN $4 THEN $6 ELSE token_final END,
 		  ultimo_error = CASE WHEN $4 THEN '' ELSE ultimo_error END,
 		  cupo_mensual = CASE WHEN $8::int IS NULL THEN cupo_mensual WHEN $8 = 0 THEN NULL ELSE $8 END,
+		  limite_diario = CASE WHEN $9::int IS NULL THEN limite_diario WHEN $9 = 0 THEN NULL ELSE $9 END,
 		  actualizado_en = now(), actualizado_por = $7
-		WHERE id = $1`, id, cambio.Activo, cambio.Prioridad, tocarToken, enc, final, actor, cambio.CupoMensual)
+		WHERE id = $1`, id, cambio.Activo, cambio.Prioridad, tocarToken, enc, final, actor, cambio.CupoMensual, cambio.LimiteDiario)
 	if err != nil {
 		return ProveedorRUC{}, fmt.Errorf("actualizar proveedor ruc: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ProveedorRUC{}, fmt.Errorf("%w: proveedor %s", gestiondomain.ErrNoEncontrado, id)
+	}
+	if cambio.ReportadoRestante != nil {
+		c.guardarCupoReportado(ctx, id, cambio.ReportadoTotal, *cambio.ReportadoRestante, "manual")
 	}
 	todos, err := c.Listar(ctx)
 	if err != nil {
@@ -390,6 +453,17 @@ func (c *ConsultaRUC) EstadoPadron(ctx context.Context) (EstadoPadron, error) {
 		}
 	}
 	return e, nil
+}
+
+// motivoLimite devuelve por qué el proveedor ya no puede consultar, o "".
+func motivoLimite(diario, mensual *int, hoy, mes int64) string {
+	if diario != nil && *diario > 0 && hoy >= int64(*diario) {
+		return fmt.Sprintf("límite diario de %d consultas alcanzado", *diario)
+	}
+	if mensual != nil && *mensual > 0 && mes >= int64(*mensual) {
+		return fmt.Sprintf("cupo mensual de %d consultas alcanzado", *mensual)
+	}
+	return ""
 }
 
 func infoProveedor(id string) (consultaruc.Info, bool) {
