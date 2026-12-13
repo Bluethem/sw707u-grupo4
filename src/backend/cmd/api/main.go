@@ -117,6 +117,8 @@ func run() error {
 	credencialesSvc := &factapp.CredencialesSunat{Repo: credsRepo, AllowProduction: cfg.SunatAllowProduction}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
+	// El RUC de cada solicitud se contrasta con el padrón SUNAT importado.
+	solicitudesSvc.RUC = postgres.NewPadronRUC(pool)
 	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 	plataformaRepo := postgres.NewPlataformaRepository(pool)
@@ -177,9 +179,11 @@ func run() error {
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc, CORSOrigins: cfg.CORSOrigins,
+		DatosPersonales:     postgres.NewDatosPersonalesRepository(pool),
 		Credenciales:        credencialesSvc,
 		APIKeys:             apiKeysRepo,
 		Solicitudes:         solicitudesSvc,
+		FrontendURL:         cfg.FrontendPublicURL,
 		SolicitudesUsuario:  solicitudesUsuarioRepo,
 		Empresas:            empresas,
 		PlatformAdmins:      platformAdminsRepo,

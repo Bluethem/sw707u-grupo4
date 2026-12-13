@@ -11,6 +11,7 @@ import {
   type CredencialesTenant,
   type EstadoSolicitud,
   type Solicitud,
+  type VerificacionRUC,
 } from "@/lib/solicitudes";
 
 const chip = (fondo: string, texto: string): React.CSSProperties => ({
@@ -195,10 +196,18 @@ export function SolicitudesPanel() {
                     <td style={tdStyle}>{solicitud.razon_social}</td>
                     <td style={tdStyle}>
                       <code>{solicitud.ruc}</code>
+                      <VerificacionSunat v={solicitud.ruc_verificacion} razon={solicitud.razon_social} />
                     </td>
                     <td style={tdStyle}>
                       <div>{solicitud.admin_nombre}</div>
                       <div style={{ fontSize: "12px", color: "var(--color-warm-gray)" }}>{solicitud.admin_email}</div>
+                      <div style={{ fontSize: "12px", marginTop: 2 }}>
+                        {solicitud.email_verificado_en ? (
+                          <span style={{ color: "var(--color-success-text, #1a7f37)" }}>✓ Correo confirmado</span>
+                        ) : (
+                          <span style={{ color: "var(--color-error-text)" }}>Correo sin confirmar</span>
+                        )}
+                      </div>
                     </td>
                     <td style={tdStyle}>{fecha(solicitud.creado_en)}</td>
                     <td style={tdStyle}>
@@ -216,6 +225,8 @@ export function SolicitudesPanel() {
                             type="button"
                             style={{ padding: "4px 10px" }}
                             onClick={() => setAprobar(solicitud)}
+                            disabled={!solicitud.email_verificado_en}
+                            title={solicitud.email_verificado_en ? undefined : "El solicitante aún no confirma su correo"}
                           >
                             Aprobar
                           </Button>
@@ -250,6 +261,16 @@ export function SolicitudesPanel() {
           Se creará la empresa <strong>{aprobar?.razon_social}</strong> (RUC {aprobar?.ruc}) con su administrador y
           las series B001/F001. La API key no se crea aquí: la genera el usuario desarrollador del tenant.
         </p>
+        {aprobar?.ruc_verificacion?.fuente !== "padron_sunat" ? (
+          <p role="alert" style={{ margin: "0 0 var(--spacing-12)", color: "var(--color-error-text)", fontSize: "13px" }}>
+            El RUC no se contrastó con el padrón de SUNAT (no hay padrón importado). Verifícalo manualmente antes de
+            aprobar.
+          </p>
+        ) : aprobar && !aprobar.ruc_verificacion.coincide_razon_social ? (
+          <p role="alert" style={{ margin: "0 0 var(--spacing-12)", color: "var(--color-error-text)", fontSize: "13px" }}>
+            La razón social declarada no coincide con la de SUNAT ({aprobar.ruc_verificacion.razon_social}).
+          </p>
+        ) : null}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "var(--spacing-8)" }}>
           <Button type="button" variant="ghost" onClick={() => setAprobar(null)} disabled={guardando}>
             Cancelar
@@ -333,5 +354,22 @@ export function SolicitudesPanel() {
         ) : null}
       </ModalShell>
     </>
+  );
+}
+
+function VerificacionSunat({ v, razon }: { v?: VerificacionRUC | null; razon: string }) {
+  const pie: React.CSSProperties = { fontSize: "12px", marginTop: 2, color: "var(--color-warm-gray)" };
+  if (!v || v.fuente !== "padron_sunat") {
+    return <div style={pie}>Sin verificar en SUNAT</div>;
+  }
+  return (
+    <div style={pie} title={v.direccion || undefined}>
+      <div>
+        SUNAT: {v.estado} · {v.condicion}
+      </div>
+      {v.razon_social && v.razon_social.toUpperCase() !== razon.toUpperCase() ? (
+        <div style={{ color: v.coincide_razon_social ? undefined : "var(--color-error-text)" }}>{v.razon_social}</div>
+      ) : null}
+    </div>
   );
 }

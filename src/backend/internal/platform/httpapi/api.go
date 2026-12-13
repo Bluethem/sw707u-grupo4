@@ -46,9 +46,11 @@ type Dependencies struct {
 	Consulta     *factapp.Consulta
 	Resumenes    *factapp.Resumenes
 	Reportes     *factapp.Reportes
-	Credenciales *factapp.CredencialesSunat
-	APIKeys      APIKeysStore
-	CORSOrigins  []string
+	// DatosPersonales atiende los derechos ARCO de los clientes (Ley 29733).
+	DatosPersonales DatosPersonalesStore
+	Credenciales    *factapp.CredencialesSunat
+	APIKeys         APIKeysStore
+	CORSOrigins     []string
 
 	Solicitudes *plataformaapp.Service
 
@@ -61,6 +63,8 @@ type Dependencies struct {
 	AuditoriaPlataforma AuditoriaPlataformaStore
 
 	Notificaciones *notificaciones.Service
+	// FrontendURL arma enlaces que se registran en el log cuando no hay correo.
+	FrontendURL string
 
 	Uso     platformauth.UsoStore
 	Metrics MetricsStore
@@ -82,6 +86,7 @@ type API struct {
 	consulta            *factapp.Consulta
 	resumenes           *factapp.Resumenes
 	reportes            *factapp.Reportes
+	datosPersonales     DatosPersonalesStore
 	credenciales        *factapp.CredencialesSunat
 	apiKeys             APIKeysStore
 	solicitudes         *plataformaapp.Service
@@ -92,6 +97,7 @@ type API struct {
 	webhooks            *webhooks.Service
 	auditoriaPlataforma AuditoriaPlataformaStore
 	notificaciones      *notificaciones.Service
+	frontendURL         string
 	uso                 platformauth.UsoStore
 	metrics             MetricsStore
 
@@ -107,6 +113,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		emisor: deps.Emisor, query: deps.Query, comprobantes: deps.Comprobantes,
 		documentos: deps.Documentos, consulta: deps.Consulta, resumenes: deps.Resumenes,
 		reportes: deps.Reportes, credenciales: deps.Credenciales,
+		datosPersonales:     deps.DatosPersonales,
 		apiKeys:             deps.APIKeys,
 		solicitudes:         deps.Solicitudes,
 		solicitudesUsuario:  deps.SolicitudesUsuario,
@@ -116,6 +123,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		webhooks:            deps.Webhooks,
 		auditoriaPlataforma: deps.AuditoriaPlataforma,
 		notificaciones:      deps.Notificaciones,
+		frontendURL:         deps.FrontendURL,
 		uso:                 deps.Uso,
 		metrics:             deps.Metrics,
 		rateLimiter:         deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
@@ -129,6 +137,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/xml", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarXMLPublico)))
 	mux.Handle("POST /api/v1/solicitudes-acceso",
 		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudAcceso)))
+	mux.Handle("POST /api/v1/solicitudes-acceso/verificar",
+		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.verificarCorreoSolicitud)))
 	mux.Handle("POST /api/v1/solicitudes-desarrollador",
 		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudDesarrollador)))
 	mux.Handle("GET /api/v1/invitaciones/{token}",
@@ -211,6 +221,10 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		apiOrSession(platformauth.ScopeClientesRead, tenant...)(api.obtenerCliente))
 	mux.Handle("PATCH /api/v1/clientes/{id}",
 		apiOrSession(platformauth.ScopeClientesWrite, tenant...)(api.actualizarCliente))
+
+	// Derechos ARCO del titular (Ley 29733): solo el administrador, desde el panel.
+	mux.Handle("GET /api/v1/clientes/{id}/datos-personales", session(admins...)(api.exportarDatosCliente))
+	mux.Handle("POST /api/v1/clientes/{id}/anonimizar", session(admins...)(api.anonimizarCliente))
 
 	mux.Handle("GET /api/v1/auditoria", session(admins...)(api.listarAuditoria))
 	mux.Handle("GET /api/v1/empresas/me", session(admins...)(api.obtenerEmpresa))

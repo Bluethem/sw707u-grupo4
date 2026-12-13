@@ -12,17 +12,26 @@ UPDATE resumenes_diarios
 SET generado = (creado_en AT TIME ZONE 'America/Lima')::date
 WHERE generado IS NULL;
 
-ALTER TABLE resumenes_diarios
-  DROP CONSTRAINT IF EXISTS resumenes_diarios_empresa_id_fecha_correlativo_key;
-
--- Renumerar lo existente (nunca llegó a SUNAT real) para cumplir la nueva regla.
-UPDATE resumenes_diarios r
-SET correlativo = n.rn
-FROM (
-  SELECT id, row_number() OVER (PARTITION BY empresa_id, generado ORDER BY creado_en, id) AS rn
-  FROM resumenes_diarios
-) n
-WHERE n.id = r.id;
+-- Solo la primera vez (el runner reejecuta todas las migraciones): mientras
+-- exista la restricción vieja, se quita y se renumera lo existente, que nunca
+-- llegó a SUNAT real.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'resumenes_diarios_empresa_id_fecha_correlativo_key'
+  ) THEN
+    ALTER TABLE resumenes_diarios
+      DROP CONSTRAINT resumenes_diarios_empresa_id_fecha_correlativo_key;
+    UPDATE resumenes_diarios r
+    SET correlativo = n.rn
+    FROM (
+      SELECT id, row_number() OVER (PARTITION BY empresa_id, generado ORDER BY creado_en, id) AS rn
+      FROM resumenes_diarios
+    ) n
+    WHERE n.id = r.id;
+  END IF;
+END $$;
 
 ALTER TABLE resumenes_diarios
   ALTER COLUMN generado SET NOT NULL,

@@ -168,6 +168,7 @@ func newHarness(t *testing.T) *harness {
 	reporteSvc := &factapp.Reportes{Store: reporteRepo}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
+	solicitudesSvc.RUC = postgres.NewPadronRUC(pool)
 	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 	plataformaRepo := postgres.NewPlataformaRepository(pool)
@@ -182,6 +183,7 @@ func newHarness(t *testing.T) *harness {
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc,
+		DatosPersonales:     postgres.NewDatosPersonalesRepository(pool),
 		APIKeys:             apiKeysRepo,
 		Solicitudes:         solicitudesSvc,
 		SolicitudesUsuario:  solicitudesUsuarioRepo,

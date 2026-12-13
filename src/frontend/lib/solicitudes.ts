@@ -11,6 +11,23 @@ export type Solicitud = {
   revisado_por?: string | null;
   revisado_en?: string | null;
   creado_en: string;
+  email_verificado_en?: string | null;
+  consentimiento_en?: string | null;
+  politica_version?: string;
+  ruc_verificacion?: VerificacionRUC | null;
+};
+
+export type VerificacionRUC = {
+  fuente: "padron_sunat" | "no_configurada";
+  encontrado: boolean;
+  razon_social?: string;
+  estado?: string;
+  condicion?: string;
+  direccion?: string;
+  coincide_razon_social: boolean;
+  persona_natural: boolean;
+  consultado_en: string;
+  padron_fecha?: string;
 };
 
 export type CredencialesTenant = {

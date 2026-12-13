@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -20,12 +23,28 @@ type Repo interface {
 	Obtener(ctx context.Context, id string) (plataformadomain.Solicitud, error)
 	Provisionar(ctx context.Context, p plataformadomain.ProvisionarParams) error
 	Rechazar(ctx context.Context, id, revisadoPor, motivo string, ahora time.Time) (plataformadomain.Solicitud, error)
+	// VerificarCorreo marca verificada la solicitud pendiente con ese hash de
+	// token si no venció; si no, devuelve ErrTokenVerificacion.
+	VerificarCorreo(ctx context.Context, tokenHash string, ahora time.Time) (plataformadomain.Solicitud, error)
 }
+
+// ConsultaRUC obtiene de SUNAT (padrón) los datos de un RUC. Devuelve
+// ErrPadronNoDisponible si no hay fuente cargada.
+type ConsultaRUC interface {
+	Consultar(ctx context.Context, ruc string) (plataformadomain.VerificacionRUC, error)
+}
+
+// ErrPadronNoDisponible: ver plataformadomain.ErrPadronNoDisponible.
+var ErrPadronNoDisponible = plataformadomain.ErrPadronNoDisponible
 
 type Service struct {
 	Repo        Repo
+	RUC         ConsultaRUC
 	NewID       func() string
 	NewPassword func() (string, error)
+	Now         func() time.Time
+	// TokenTTL es la vigencia del enlace de verificación (48 h por defecto).
+	TokenTTL time.Duration
 }
 
 func NewService(repo Repo) *Service {
@@ -36,20 +55,92 @@ func NewService(repo Repo) *Service {
 	}
 }
 
-func (s *Service) Crear(ctx context.Context, input plataformadomain.NuevaSolicitud) (plataformadomain.Solicitud, error) {
+// Crear registra la solicitud pendiente de verificar el correo y devuelve el
+// token que va en el enlace del correo (solo se guarda su hash).
+func (s *Service) Crear(ctx context.Context, input plataformadomain.NuevaSolicitud) (plataformadomain.Solicitud, string, error) {
 	input = input.Normalizar()
 	if err := input.Validar(); err != nil {
-		return plataformadomain.Solicitud{}, err
+		return plataformadomain.Solicitud{}, "", err
 	}
+	verificacion, err := s.verificarRUC(ctx, input)
+	if err != nil {
+		return plataformadomain.Solicitud{}, "", err
+	}
+	token, err := generarTokenVerificacion()
+	if err != nil {
+		return plataformadomain.Solicitud{}, "", fmt.Errorf("generar token verificacion: %w", err)
+	}
+	ahora := s.now()
 	solicitud := plataformadomain.Solicitud{
-		ID:          s.newID(),
-		RUC:         input.RUC,
-		RazonSocial: input.RazonSocial,
-		AdminNombre: input.AdminNombre,
-		AdminEmail:  input.AdminEmail,
-		Estado:      plataformadomain.SolicitudPendiente,
+		ID:               s.newID(),
+		RUC:              input.RUC,
+		RazonSocial:      input.RazonSocial,
+		AdminNombre:      input.AdminNombre,
+		AdminEmail:       input.AdminEmail,
+		Estado:           plataformadomain.SolicitudPendiente,
+		ConsentimientoEn: &ahora,
+		PoliticaVersion:  plataformadomain.PoliticaPrivacidadVersion,
+		RUCVerificacion:  verificacion,
+		TokenHash:        platformauth.HashAPIKey(token),
+		TokenExpira:      ahora.Add(s.tokenTTL()),
 	}
-	return s.Repo.Crear(ctx, solicitud)
+	creada, err := s.Repo.Crear(ctx, solicitud)
+	if err != nil {
+		return plataformadomain.Solicitud{}, "", err
+	}
+	return creada, token, nil
+}
+
+// VerificarCorreo confirma el correo del solicitante con el token del enlace.
+func (s *Service) VerificarCorreo(ctx context.Context, token string) (plataformadomain.Solicitud, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return plataformadomain.Solicitud{}, plataformadomain.ErrTokenVerificacion
+	}
+	return s.Repo.VerificarCorreo(ctx, platformauth.HashAPIKey(token), s.now())
+}
+
+// verificarRUC consulta el padrón SUNAT. Si hay padrón, el RUC debe existir y
+// estar ACTIVO y HABIDO; si no hay padrón, se registra que no se verificó.
+func (s *Service) verificarRUC(ctx context.Context, input plataformadomain.NuevaSolicitud) (*plataformadomain.VerificacionRUC, error) {
+	if s.RUC == nil {
+		return &plataformadomain.VerificacionRUC{Fuente: "no_configurada", ConsultadoEn: s.now()}, nil
+	}
+	v, err := s.RUC.Consultar(ctx, input.RUC)
+	if errors.Is(err, ErrPadronNoDisponible) {
+		return &plataformadomain.VerificacionRUC{Fuente: "no_configurada", ConsultadoEn: s.now()}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("consultar RUC: %w", err)
+	}
+	v.ConsultadoEn = s.now()
+	v.PersonaNat = strings.HasPrefix(input.RUC, "10") || strings.HasPrefix(input.RUC, "15") || strings.HasPrefix(input.RUC, "17")
+	if !v.Encontrado {
+		return nil, fmt.Errorf("%w: el RUC %s no figura en el padrón de SUNAT", gestiondomain.ErrInvalido, input.RUC)
+	}
+	if !v.Apta() {
+		return nil, fmt.Errorf("%w: SUNAT reporta el RUC %s como %s / %s; solo se aceptan RUC activos y habidos",
+			gestiondomain.ErrInvalido, input.RUC, v.Estado, v.Condicion)
+	}
+	v.Coincide = MismaRazonSocial(v.RazonSocial, input.RazonSocial)
+	return &v, nil
+}
+
+// MismaRazonSocial compara razones sociales ignorando mayúsculas, puntos,
+// tildes y espacios ("Mi Empresa S.A.C." == "MI EMPRESA SAC").
+func MismaRazonSocial(a, b string) bool {
+	norm := func(x string) string {
+		r := strings.NewReplacer("Á", "A", "É", "E", "Í", "I", "Ó", "O", "Ú", "U", "Ñ", "N", "Ü", "U")
+		x = r.Replace(strings.ToUpper(x))
+		var out strings.Builder
+		for _, c := range x {
+			if (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+				out.WriteRune(c)
+			}
+		}
+		return out.String()
+	}
+	return norm(a) != "" && norm(a) == norm(b)
 }
 
 func (s *Service) Listar(ctx context.Context, estado string) ([]plataformadomain.Solicitud, error) {
@@ -81,6 +172,9 @@ func (s *Service) Aprobar(ctx context.Context, id, actor string) (plataformadoma
 	}
 	if solicitud.Estado != plataformadomain.SolicitudPendiente {
 		return plataformadomain.Credenciales{}, plataformadomain.ErrYaRevisada
+	}
+	if solicitud.EmailVerificadoEn == nil {
+		return plataformadomain.Credenciales{}, plataformadomain.ErrCorreoNoVerificado
 	}
 
 	password, err := s.newPassword()
@@ -120,6 +214,28 @@ func (s *Service) Aprobar(ctx context.Context, id, actor string) (plataformadoma
 		AdminID:       adminID,
 		AdminNombre:   solicitud.AdminNombre,
 	}, nil
+}
+
+func generarTokenVerificacion() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw), nil
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (s *Service) tokenTTL() time.Duration {
+	if s.TokenTTL > 0 {
+		return s.TokenTTL
+	}
+	return 48 * time.Hour
 }
 
 func (s *Service) newID() string {

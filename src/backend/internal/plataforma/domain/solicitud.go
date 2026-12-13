@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -18,9 +19,39 @@ const (
 )
 
 var (
-	ErrNoEncontrada = fmt.Errorf("%w: solicitud no encontrada", gestiondomain.ErrNoEncontrado)
-	ErrYaRevisada   = fmt.Errorf("%w: la solicitud ya fue revisada", gestiondomain.ErrConflicto)
+	ErrNoEncontrada       = fmt.Errorf("%w: solicitud no encontrada", gestiondomain.ErrNoEncontrado)
+	ErrYaRevisada         = fmt.Errorf("%w: la solicitud ya fue revisada", gestiondomain.ErrConflicto)
+	ErrCorreoNoVerificado = fmt.Errorf("%w: el solicitante aún no confirmó su correo", gestiondomain.ErrConflicto)
+	ErrTokenVerificacion  = fmt.Errorf("%w: el enlace de verificación no es válido o venció", gestiondomain.ErrInvalido)
+	ErrSinConsentimiento  = fmt.Errorf("%w: debes aceptar la política de privacidad", gestiondomain.ErrInvalido)
 )
+
+// ErrPadronNoDisponible: no hay padrón SUNAT importado; la solicitud se acepta
+// y el superadmin ve que el RUC no fue verificado.
+var ErrPadronNoDisponible = errors.New("padrón RUC no disponible")
+
+// PoliticaPrivacidadVersion identifica el texto de la política aceptada; si
+// cambia, las nuevas solicitudes registran la nueva versión.
+const PoliticaPrivacidadVersion = "2026-12-13"
+
+// VerificacionRUC es lo que SUNAT informa del RUC al momento de la solicitud.
+type VerificacionRUC struct {
+	Fuente       string    `json:"fuente"` // padron_sunat | no_configurada
+	Encontrado   bool      `json:"encontrado"`
+	RazonSocial  string    `json:"razon_social,omitempty"`
+	Estado       string    `json:"estado,omitempty"`    // ACTIVO, BAJA DE OFICIO, …
+	Condicion    string    `json:"condicion,omitempty"` // HABIDO, NO HABIDO, …
+	Direccion    string    `json:"direccion,omitempty"`
+	Coincide     bool      `json:"coincide_razon_social"`
+	PersonaNat   bool      `json:"persona_natural"`
+	ConsultadoEn time.Time `json:"consultado_en"`
+	PadronFecha  time.Time `json:"padron_fecha,omitempty"`
+}
+
+// Apta indica si SUNAT reporta el RUC como activo y habido.
+func (v VerificacionRUC) Apta() bool {
+	return v.Encontrado && strings.EqualFold(v.Estado, "ACTIVO") && strings.EqualFold(v.Condicion, "HABIDO")
+}
 
 type Solicitud struct {
 	ID            string          `json:"id"`
@@ -33,6 +64,14 @@ type Solicitud struct {
 	RevisadoPor   *string         `json:"revisado_por,omitempty"`
 	RevisadoEn    *time.Time      `json:"revisado_en,omitempty"`
 	CreadoEn      time.Time       `json:"creado_en"`
+
+	EmailVerificadoEn *time.Time       `json:"email_verificado_en,omitempty"`
+	ConsentimientoEn  *time.Time       `json:"consentimiento_en,omitempty"`
+	PoliticaVersion   string           `json:"politica_version,omitempty"`
+	RUCVerificacion   *VerificacionRUC `json:"ruc_verificacion,omitempty"`
+	// Solo en memoria: hash del token del correo de verificación.
+	TokenHash   string    `json:"-"`
+	TokenExpira time.Time `json:"-"`
 }
 
 type NuevaSolicitud struct {
@@ -40,6 +79,9 @@ type NuevaSolicitud struct {
 	RazonSocial string
 	AdminNombre string
 	AdminEmail  string
+	// AceptaPrivacidad: consentimiento expreso para tratar los datos
+	// personales del responsable (Ley 29733, art. 13).
+	AceptaPrivacidad bool
 }
 
 func (n NuevaSolicitud) Normalizar() NuevaSolicitud {
@@ -48,6 +90,8 @@ func (n NuevaSolicitud) Normalizar() NuevaSolicitud {
 		RazonSocial: strings.TrimSpace(n.RazonSocial),
 		AdminNombre: strings.TrimSpace(n.AdminNombre),
 		AdminEmail:  gestiondomain.NormalizarEmail(n.AdminEmail),
+
+		AceptaPrivacidad: n.AceptaPrivacidad,
 	}
 }
 
@@ -63,6 +107,9 @@ func (n NuevaSolicitud) Validar() error {
 	}
 	if len(n.RazonSocial) > 200 || len(n.AdminNombre) > 120 {
 		return fmt.Errorf("%w: nombre demasiado largo", gestiondomain.ErrInvalido)
+	}
+	if !n.AceptaPrivacidad {
+		return ErrSinConsentimiento
 	}
 	return nil
 }

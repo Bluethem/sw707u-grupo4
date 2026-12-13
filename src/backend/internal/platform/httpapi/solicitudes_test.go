@@ -49,13 +49,17 @@ func (f *solicitudRepoFake) Rechazar(
 	return s, nil
 }
 
+func (f *solicitudRepoFake) VerificarCorreo(context.Context, string, time.Time) (plataformadomain.Solicitud, error) {
+	return plataformadomain.Solicitud{}, plataformadomain.ErrTokenVerificacion
+}
+
 func TestCrearSolicitudAcceso(t *testing.T) {
 	repo := &solicitudRepoFake{}
 	svc := plataformaapp.NewService(repo)
 	api := &API{solicitudes: svc}
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/solicitudes-acceso", strings.NewReader(
-		`{"ruc":"20100070970","razon_social":"Ecommerce SAC","admin_nombre":"Ana","admin_email":"ana@ecommerce.test"}`,
+		`{"ruc":"20100070970","razon_social":"Ecommerce SAC","admin_nombre":"Ana","admin_email":"ana@ecommerce.test","acepta_privacidad":true}`,
 	))
 	rec := httptest.NewRecorder()
 	api.crearSolicitudAcceso(rec, req)
@@ -91,10 +95,11 @@ func TestCrearSolicitudAcceso_NilService(t *testing.T) {
 }
 
 func TestAprobarSolicitudAcceso(t *testing.T) {
+	verificado := time.Unix(2000, 0).UTC()
 	repo := &solicitudRepoFake{solicitud: plataformadomain.Solicitud{
 		ID: "s1", RUC: "20100070970", RazonSocial: "Ecommerce SAC",
 		AdminEmail: "ana@ecommerce.test", AdminNombre: "Ana",
-		Estado: plataformadomain.SolicitudPendiente,
+		Estado: plataformadomain.SolicitudPendiente, EmailVerificadoEn: &verificado,
 	}}
 	api := &API{solicitudes: plataformaapp.NewService(repo)}
 	req := reqWithRol(httptest.NewRequest(http.MethodPost, "/api/v1/plataforma/solicitudes/s1/aprobar", nil),

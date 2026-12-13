@@ -9,10 +9,15 @@ import (
 func TestNuevaSolicitud_Validar(t *testing.T) {
 	valida := plataformadomain.NuevaSolicitud{
 		RUC: "20100070970", RazonSocial: "Ecommerce SAC",
-		AdminNombre: "Ana Perez", AdminEmail: "ana@ecommerce.test",
+		AdminNombre: "Ana Perez", AdminEmail: "ana@ecommerce.test", AceptaPrivacidad: true,
 	}
 	if err := valida.Validar(); err != nil {
 		t.Fatalf("solicitud valida: %v", err)
+	}
+	sinConsentimiento := valida
+	sinConsentimiento.AceptaPrivacidad = false
+	if err := sinConsentimiento.Validar(); err == nil {
+		t.Fatal("sin aceptar la política de privacidad debe fallar")
 	}
 
 	casos := []struct {

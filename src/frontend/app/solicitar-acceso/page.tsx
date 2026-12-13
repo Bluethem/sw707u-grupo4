@@ -28,6 +28,8 @@ export default function SolicitarAccesoPage() {
   const [empresaRazon, setEmpresaRazon] = useState("");
   const [empresaAdmin, setEmpresaAdmin] = useState("");
   const [empresaEmail, setEmpresaEmail] = useState("");
+  const [aceptaPrivacidad, setAceptaPrivacidad] = useState(false);
+  const [mensaje, setMensaje] = useState<string | undefined>();
 
   const [devRuc, setDevRuc] = useState("");
   const [devNombre, setDevNombre] = useState("");
@@ -54,10 +56,14 @@ export default function SolicitarAccesoPage() {
       return;
     }
     setRucError(undefined);
+    if (modo === "empresa" && !aceptaPrivacidad) {
+      setError("Para continuar debes aceptar la política de privacidad.");
+      return;
+    }
     setEnviando(true);
     try {
       if (modo === "empresa") {
-        await apiFetch("/api/v1/solicitudes-acceso", {
+        const res = await apiFetch<{ mensaje?: string }>("/api/v1/solicitudes-acceso", {
           method: "POST",
           token: null,
           body: {
@@ -65,8 +71,10 @@ export default function SolicitarAccesoPage() {
             razon_social: empresaRazon.trim(),
             admin_nombre: empresaAdmin.trim(),
             admin_email: empresaEmail.trim(),
+            acepta_privacidad: aceptaPrivacidad,
           },
         });
+        setMensaje(res?.mensaje);
       } else {
         await apiFetch("/api/v1/solicitudes-desarrollador", {
           method: "POST",
@@ -144,7 +152,8 @@ export default function SolicitarAccesoPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-16)" }}>
             <p role="status" style={{ margin: 0 }}>
               {modo === "empresa"
-                ? "Solicitud recibida. Revisaremos los datos y te contactaremos al correo indicado."
+                ? mensaje ??
+                  "Te enviamos un correo para confirmar tu dirección. Revisaremos la solicitud cuando lo confirmes."
                 : "Solicitud enviada. El administrador de la empresa revisará tu acceso."}
             </p>
             <Link href="/login" style={{ color: "var(--color-cyan-edge)", fontSize: "var(--text-body)" }}>
@@ -181,9 +190,24 @@ export default function SolicitarAccesoPage() {
                   required
                 />
                 <p style={ayuda}>
-                  La cuenta de administrador se crea al aprobar la solicitud. Después, el administrador crea un usuario
-                  desarrollador para generar la API key.
+                  Verificamos el RUC con el padrón de SUNAT (debe estar activo y habido) y te enviaremos un correo para
+                  confirmar tu dirección. La cuenta de administrador se crea al aprobar la solicitud.
                 </p>
+                <label style={{ display: "flex", gap: "var(--spacing-8)", alignItems: "flex-start", fontSize: "13px" }}>
+                  <input
+                    type="checkbox"
+                    checked={aceptaPrivacidad}
+                    onChange={(e) => setAceptaPrivacidad(e.target.checked)}
+                    style={{ marginTop: 3 }}
+                  />
+                  <span>
+                    Autorizo el tratamiento de mis datos personales para gestionar esta solicitud y el servicio, según la{" "}
+                    <Link href="/privacidad" target="_blank" style={{ color: "var(--color-cyan-edge)" }}>
+                      política de privacidad
+                    </Link>{" "}
+                    (Ley N.° 29733).
+                  </span>
+                </label>
               </>
             ) : (
               <>
