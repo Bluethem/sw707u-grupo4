@@ -204,6 +204,12 @@ sw707u-grupo4/
 | M7 — Documentos | Descarga PDF/XML/CDR, consulta pública, reportes de venta |
 | M8 — Config paramétrica | Reglas por empresa, carga masiva Excel con previsualización |
 | M9 — Mejoras catálogo | Ordenamiento de columnas, eliminación definitiva de productos |
+| M10 — SUNAT real | Resumen diario y bajas con ticket (`sendSummary`/`getStatus`), notas de crédito con devolución de stock, probado en SUNAT beta |
+| M11 — Plataforma | Alta verificada (correo + padrón SUNAT), consulta RUC/DNI con APIs y límites en BD, catálogos SUNAT, parámetros, límite de cajeros |
+| M12 — Tributario | Régimen por empresa, cronograma, periodos tributarios y registro de ventas exportable |
+| M13 — Cuenta y roles | Mi perfil, verificación de contraseña por correo, catálogo del cajero, logo de empresa, Ley 29733 |
+
+El detalle de los cambios del 13/12/2026 está en [Cambios.md](Cambios.md).
 
 ---
 

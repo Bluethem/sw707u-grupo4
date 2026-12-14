@@ -7,6 +7,7 @@
 | Factura (01) | `sendBill` | Respuesta síncrona con CDR |
 | Boletas del día (RC, resumen diario) | `sendSummary`, luego `getStatus` | Ticket; el worker consulta hasta obtener el CDR |
 | Anulación de factura (RA, comunicación de baja) | `sendSummary`, luego `getStatus` | Igual que el resumen. Si SUNAT rechaza, la factura vuelve a ACEPTADO |
+| Nota de crédito (07, series FC01/BC01) | `sendBill` | CDR síncrono. Al aceptarse, el stock vuelve a los productos |
 
 Códigos de `getStatus`: `98` en proceso (el worker reintenta), `0` aceptado, `99` rechazado (el CDR trae el motivo). Cualquier otro código (por ejemplo `0127`, "ticket no existe") se trata como error de envío.
 
@@ -83,7 +84,7 @@ En la bandeja de solicitudes, **Verificar en SUNAT** abre la Consulta RUC oficia
 
 ### RUC de prueba
 
-Son RUC ficticios, con dígito verificador válido, que no existen en el padrón de SUNAT (comprobado el 2026-12-13). Los responde el proveedor **Demo**, que el seed deja activo. Desactívalo en producción.
+Son RUC ficticios, con dígito verificador válido, que no existen en el padrón de SUNAT (comprobado el 2026-12-13). Los responde el proveedor **Demo**. El seed lo activa solo si no hay ninguna API real activa; en la base local de desarrollo está **desactivado** porque ApiPeruDev, Factiliza y Zodipe ya están activos. Para usar estos RUC, actívalo en *Consulta RUC*. Desactívalo en producción.
 
 | RUC | Caso | Resultado del alta |
 |---|---|---|
@@ -115,3 +116,23 @@ Pendiente, a cargo del operador (no es código):
 - Si los servidores o el proveedor de correo están fuera del Perú, informar el **flujo transfronterizo** a la ANPD.
 
 Revisar con un abogado antes del lanzamiento comercial.
+
+## 5. Notas de crédito y devoluciones
+
+- **Anulación (comunicación de baja):** para un comprobante emitido por error. Lo hace solo el administrador.
+- **Nota de crédito:** la venta sí ocurrió y el cliente devuelve todo o parte. Referencia al comprobante original y usa su misma letra de serie (F o B). Motivos del Catálogo 09: `01` anulación de la operación, `06` devolución total y `07` devolución por ítem. No se puede devolver más de lo vendido.
+- En ambos casos el stock vuelve al producto **solo cuando SUNAT acepta** (movimiento `devolucion` en el kardex).
+- La nota de crédito resta ventas e IGV del mes en que se emite.
+
+## 6. Régimen tributario y periodos
+
+- Cada empresa declara su régimen en el alta y el administrador puede cambiarlo en *Empresa*. En el **Nuevo RUS** el sistema bloquea las facturas (solo boletas).
+- El superadmin mantiene los regímenes, sus tasas y el cronograma de vencimientos por año (*Plataforma > Regímenes y cronograma*).
+- *Análisis > Periodos tributarios* (administrador, que cumple el papel del contador): ventas gravadas, exoneradas e inafectas, IGV, notas de crédito y anulados, pago a cuenta de renta estimado, IGV de compras opcional, vencimiento, cierre del mes y exportación del registro de ventas de cualquier mes.
+- Son **estimaciones de apoyo**. La declaración (PDT/Formulario 621) y el pago los hace la empresa o su contador en SOL.
+
+## 7. Cuentas y correos
+
+- Cambiar la contraseña pide un código de 6 dígitos enviado al correo (15 min, 5 intentos). "¿Olvidaste tu contraseña?" envía un enlace de un solo uso (30 min, máximo 3 por hora) y cierra todas las sesiones. Tras cualquier cambio llega un aviso.
+- Solo se guarda el hash del código o del enlace (tabla `password_verificaciones`).
+- Los correos salen de `EMAIL_FROM` vía Resend. Con `EMAIL_ENABLED=false` se escriben en el log de la API.
