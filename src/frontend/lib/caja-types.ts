@@ -1,4 +1,10 @@
-export type TipoComprobante = "boleta" | "factura";
+export type TipoComprobante = "boleta" | "factura" | "nota_credito";
+
+export const TIPO_COMPROBANTE_LABEL: Record<string, string> = {
+  boleta: "Boleta",
+  factura: "Factura",
+  nota_credito: "Nota de crédito",
+};
 
 export type ProductoItem = {
   id: string;
@@ -54,6 +60,10 @@ export type ComprobanteCliente = {
 };
 
 export type ComprobanteLinea = {
+  /** Id de la línea; lo usa la nota de crédito para devolver por ítem. */
+  id?: number;
+  /** Unidades ya devueltas con notas de crédito vigentes. */
+  acreditado?: number;
   producto_id: string;
   /** Copia del catálogo al emitir; vacío en líneas anteriores a la migración 000008. */
   codigo?: string;
@@ -80,6 +90,21 @@ export type ComprobanteItem = {
   total: string;
   idempotency_key: string;
   baja_motivo?: string;
+  creado_en?: string;
+  /** Código y mensaje de la constancia (CDR) de SUNAT. */
+  sunat_codigo?: string;
+  sunat_mensaje?: string;
+  /** Solo en notas de crédito: comprobante que modifica. */
+  referencia?: {
+    id: string;
+    tipo: string;
+    serie: string;
+    numero: number;
+    motivo: string;
+    sustento: string;
+  } | null;
+  /** Solo en facturas y boletas: notas de crédito emitidas sobre él. */
+  notas_credito?: { id: string; serie: string; numero: number; estado: string; motivo: string; total: string }[];
   lineas: ComprobanteLinea[];
 };
 

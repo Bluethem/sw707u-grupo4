@@ -26,6 +26,7 @@ const (
 )
 
 var (
+	reCreditNote  = regexp.MustCompile(`<(?:[\w-]+:)?CreditNote[\s>]`)
 	reInvoiceID   = regexp.MustCompile(`(?s)<(?:[\w-]+:)?ID[^>]*>([^<]+)</(?:[\w-]+:)?ID>`)
 	reTypeCode    = regexp.MustCompile(`(?s)<(?:[\w-]+:)?InvoiceTypeCode[^>]*>([^<]+)</(?:[\w-]+:)?InvoiceTypeCode>`)
 	reAppResponse = regexp.MustCompile(`(?s)<(?:[\w-]+:)?applicationResponse[^>]*>([^<]+)</(?:[\w-]+:)?applicationResponse>`)
@@ -446,6 +447,9 @@ func buildFileBase(ruc string, xmlBytes []byte, fallbackID string) (string, erro
 	tipo := "01"
 	if m := reTypeCode.FindStringSubmatch(string(xmlBytes)); len(m) == 2 {
 		tipo = strings.TrimSpace(m[1])
+	} else if reCreditNote.Match(xmlBytes) {
+		// La nota de crédito no lleva InvoiceTypeCode: su tipo (07) sale de la raíz.
+		tipo = "07"
 	}
 	id := fallbackID
 	if m := reInvoiceID.FindStringSubmatch(string(xmlBytes)); len(m) == 2 {

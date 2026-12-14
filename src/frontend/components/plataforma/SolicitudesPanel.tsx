@@ -1,5 +1,6 @@
 "use client";
 
+import { REGIMENES } from "@/lib/empresa";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card } from "@/components/ui";
@@ -194,7 +195,12 @@ export function SolicitudesPanel() {
               <tbody>
                 {items.map((solicitud) => (
                   <tr key={solicitud.id}>
-                    <td style={tdStyle}>{solicitud.razon_social}</td>
+                    <td style={tdStyle}>
+                      {solicitud.razon_social}
+                      <div style={{ fontSize: "12px", color: "var(--color-warm-gray)" }}>
+                        Régimen declarado: {REGIMENES.find((r) => r.valor === solicitud.regimen)?.nombre ?? "sin indicar"}
+                      </div>
+                    </td>
                     <td style={tdStyle}>
                       <code>{solicitud.ruc}</code>
                       <VerificacionSunat v={solicitud.ruc_verificacion} razon={solicitud.razon_social} />

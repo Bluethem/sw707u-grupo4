@@ -7,7 +7,7 @@ import { tdStyle, thStyle } from "@/components/admin/table-styles";
 import { ApiError, apiFetch } from "@/lib/api";
 
 type Item = {
-  catalogo: "03" | "07";
+  catalogo: "03" | "07" | "09";
   codigo: string;
   descripcion: string;
   valor?: string;
@@ -31,6 +31,12 @@ const CATALOGOS = [
     ayuda:
       "Tipos de afectación del IGV. Solo se pueden habilitar los que el sistema ya sabe calcular y enviar a SUNAT (marcados como soportados).",
   },
+  {
+    id: "09" as const,
+    nombre: "Catálogo 09 · Motivos de nota de crédito",
+    ayuda:
+      "Motivos que las empresas pueden elegir al emitir una nota de crédito. Hoy el sistema soporta anulación de la operación (01), devolución total (06) y devolución por ítem (07).",
+  },
 ];
 
 const pill = (fondo: string, color: string): React.CSSProperties => ({
@@ -44,7 +50,7 @@ const pill = (fondo: string, color: string): React.CSSProperties => ({
 
 export function CatalogosSunatPanel() {
   const router = useRouter();
-  const [catalogo, setCatalogo] = useState<"03" | "07">("03");
+  const [catalogo, setCatalogo] = useState<"03" | "07" | "09">("03");
   const [items, setItems] = useState<Item[]>([]);
   const [q, setQ] = useState("");
   const [soloHabilitados, setSoloHabilitados] = useState(false);
@@ -202,7 +208,7 @@ export function CatalogosSunatPanel() {
                 <tr>
                   <th style={thStyle}>Código</th>
                   <th style={thStyle}>Descripción</th>
-                  {catalogo === "07" ? <th style={thStyle}>Soporte</th> : null}
+                  {catalogo !== "03" ? <th style={thStyle}>Soporte</th> : null}
                   <th style={thStyle}>Productos</th>
                   <th style={thStyle}>Estado</th>
                   <th style={thStyle}>Acciones</th>
@@ -245,7 +251,7 @@ export function CatalogosSunatPanel() {
                         item.descripcion
                       )}
                     </td>
-                    {catalogo === "07" ? (
+                    {catalogo !== "03" ? (
                       <td style={tdStyle}>
                         {item.soportado ? (
                           <span style={pill("var(--color-sky-wash)", "var(--color-cyan-edge)")}>Soportado</span>
@@ -310,7 +316,7 @@ export function CatalogosSunatPanel() {
         <p style={{ margin: "0 0 var(--spacing-12)", color: "var(--color-warm-gray)", fontSize: 13 }}>
           {catalogo === "03"
             ? "Usa el código UN/ECE rec 20 exacto (1 a 3 letras o números), por ejemplo GRM para gramo. Se crea deshabilitado."
-            : "Un código de afectación nuevo queda como pendiente de implementar: no podrá habilitarse hasta que el sistema sepa calcularlo."}
+            : "Un código nuevo queda como pendiente de implementar: no podrá habilitarse hasta que el sistema sepa procesarlo."}
         </p>
         <form onSubmit={crear} style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
           <div style={{ width: 140 }}>

@@ -106,7 +106,8 @@ func newHarness(t *testing.T) *harness {
 			comprobante_lineas, comprobantes, stock_movimientos,
 			productos_stock, productos, series_correlativos, clientes, usuarios,
 			config_catalogo, empresas, solicitudes_acceso, platform_admins,
-			email_outbox, invitaciones, webhook_entregas, auditoria_plataforma, perfiles_usuario
+			email_outbox, invitaciones, webhook_entregas, auditoria_plataforma, perfiles_usuario,
+			cronograma_vencimientos, periodos_tributarios
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("limpiar Postgres: %v", err)
 	}
@@ -115,7 +116,8 @@ func newHarness(t *testing.T) *harness {
 		DELETE FROM catalogo_sunat WHERE NOT oficial;
 		UPDATE catalogo_sunat SET
 		  habilitado = (catalogo = '03' AND codigo IN ('NIU','ZZ','KGM','LTR','MTR','BX'))
-		            OR (catalogo = '07' AND codigo IN ('10','20','30'));
+		            OR (catalogo = '07' AND codigo IN ('10','20','30'))
+		            OR (catalogo = '09' AND codigo IN ('01','06','07'));
 		UPDATE parametros_plataforma SET valor = CASE clave
 		  WHEN 'empresas.max_cajeros_default' THEN '5'
 		  WHEN 'catalogo.precio_minimo_default' THEN '0.01'
@@ -178,6 +180,8 @@ func newHarness(t *testing.T) *harness {
 		Series:    postgres.NewSeries(), Comps: comprobantes, Outbox: postgres.NewOutbox(),
 		Firma: firma.Fake{}, PDF: pdf.Fake{}, Storage: blobStore,
 		Empresas: harnessEmpresaReader{repo: empresas},
+		Notas:    comprobantes,
+		Regimen:  postgres.NewTributarioRepository(pool),
 	}
 	documentosSvc := &factapp.Documentos{
 		Query: query, Storage: blobStore, Firma: firma.Fake{}, Pdf: pdf.Fake{},
@@ -187,7 +191,7 @@ func newHarness(t *testing.T) *harness {
 	consultaSvc := &factapp.Consulta{Repo: query, Tokens: consultaStore}
 	comprobanteSvc := &factapp.Comprobantes{
 		UoW: uow, Query: query, Lifecycle: comprobantes,
-		Outbox: postgres.NewOutbox(), OutboxRead: query,
+		Outbox: postgres.NewOutbox(), OutboxRead: query, Notas: query,
 	}
 	resumenRepo := postgres.NewResumenRepository(pool)
 	resumenSvc := &factapp.Resumenes{
@@ -226,6 +230,8 @@ func newHarness(t *testing.T) *harness {
 		Catalogos:           postgres.NewCatalogosPlataforma(pool),
 		Perfiles:            postgres.NewPerfilesRepository(pool),
 		PadronCarga:         padronCarga,
+		Tributario:          postgres.NewTributarioRepository(pool),
+		Tareas:              postgres.NewTareasRepository(pool),
 		APIKeys:             apiKeysRepo,
 		Solicitudes:         solicitudesSvc,
 		SolicitudesUsuario:  solicitudesUsuarioRepo,
@@ -260,6 +266,7 @@ func (h *harness) newProcesadorEnvio(mode sunat.Mode) *factapp.ProcesadorEnvio {
 		Sunat:        sunat.NewFake(mode),
 		EsperaTicket: time.Nanosecond,
 		Webhooks:     webhooks.NewService(postgres.NewWebhookRepository(h.pool), postgres.NewComprobanteQuery(h.pool)),
+		Stock:        postgres.NewStockReposicion(h.pool),
 		BatchSize:    10,
 		MaxIntentos:  5,
 		BackoffBase:  time.Second,

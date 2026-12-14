@@ -79,6 +79,9 @@ func run() error {
 	if err := ensureSeries(ctx, service, empresaID); err != nil {
 		return err
 	}
+	if err := ensureSeriesNotaCredito(ctx, pool, empresaID); err != nil {
+		return err
+	}
 	if err := ensureConfigCatalogo(ctx, pool, empresaID); err != nil {
 		return err
 	}
@@ -173,6 +176,19 @@ func ensureSeries(ctx context.Context, service *gestionapp.Service, empresaID st
 	} {
 		if _, err := service.CrearSerie(ctx, empresaID, serie); err != nil && !errors.Is(err, gestiondomain.ErrConflicto) {
 			return fmt.Errorf("crear serie %s: %w", serie.Serie, err)
+		}
+	}
+	return nil
+}
+
+// ensureSeriesNotaCredito crea FC01 y BC01 (notas de crédito de facturas y
+// boletas); la gestión de series del panel solo maneja facturas y boletas.
+func ensureSeriesNotaCredito(ctx context.Context, pool *pgxpool.Pool, empresaID string) error {
+	for _, serie := range []string{"FC01", "BC01"} {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO series_correlativos (empresa_id, tipo, serie, siguiente, activa)
+			VALUES ($1, 'nota_credito', $2, 1, true) ON CONFLICT DO NOTHING`, empresaID, serie); err != nil {
+			return fmt.Errorf("crear serie %s: %w", serie, err)
 		}
 	}
 	return nil

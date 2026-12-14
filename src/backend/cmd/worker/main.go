@@ -145,6 +145,7 @@ func run() error {
 		Sunat:        sel.Gateway,
 		SunatFor:     sunatResolver,
 		Webhooks:     webhookSvc,
+		Stock:        postgres.NewStockReposicion(pool),
 		BatchSize:    cfg.WorkerBatchSize,
 		MaxIntentos:  cfg.WorkerMaxIntentos,
 		BackoffBase:  cfg.WorkerBackoffBase,

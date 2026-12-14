@@ -49,12 +49,12 @@ func (r *SolicitudRepository) Crear(ctx context.Context, s plataformadomain.Soli
 		INSERT INTO solicitudes_acceso
 			(id, ruc, razon_social, admin_nombre, admin_email, estado,
 			 verificacion_token_hash, verificacion_expira_en,
-			 consentimiento_en, politica_version, ruc_verificacion)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			 consentimiento_en, politica_version, ruc_verificacion, regimen)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING creado_en`,
 		s.ID, s.RUC, s.RazonSocial, s.AdminNombre, s.AdminEmail, s.Estado,
 		nullIfEmpty(s.TokenHash), nullTime(s.TokenExpira),
-		s.ConsentimientoEn, s.PoliticaVersion, verificacion,
+		s.ConsentimientoEn, s.PoliticaVersion, verificacion, s.Regimen,
 	).Scan(&s.CreadoEn)
 	if err != nil {
 		return plataformadomain.Solicitud{}, mapGestionError("crear solicitud", err)
@@ -240,6 +240,8 @@ func (r *SolicitudRepository) Provisionar(ctx context.Context, p plataformadomai
 	for _, serie := range []struct{ tipo, codigo string }{
 		{"boleta", "B001"},
 		{"factura", "F001"},
+		{"nota_credito", "FC01"},
+		{"nota_credito", "BC01"},
 	} {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO series_correlativos (empresa_id, tipo, serie, siguiente, activa)
@@ -269,7 +271,7 @@ type solicitudScanner interface {
 
 const solicitudColumnas = `id, ruc, razon_social, admin_nombre, admin_email, estado,
 		       motivo_rechazo, revisado_por, revisado_en, creado_en,
-		       email_verificado_en, consentimiento_en, politica_version, ruc_verificacion`
+		       email_verificado_en, consentimiento_en, politica_version, ruc_verificacion, regimen`
 
 func scanSolicitud(row solicitudScanner) (*plataformadomain.Solicitud, error) {
 	var s plataformadomain.Solicitud
@@ -277,7 +279,7 @@ func scanSolicitud(row solicitudScanner) (*plataformadomain.Solicitud, error) {
 	if err := row.Scan(
 		&s.ID, &s.RUC, &s.RazonSocial, &s.AdminNombre, &s.AdminEmail, &s.Estado,
 		&s.MotivoRechazo, &s.RevisadoPor, &s.RevisadoEn, &s.CreadoEn,
-		&s.EmailVerificadoEn, &s.ConsentimientoEn, &s.PoliticaVersion, &verificacion,
+		&s.EmailVerificadoEn, &s.ConsentimientoEn, &s.PoliticaVersion, &verificacion, &s.Regimen,
 	); err != nil {
 		return nil, err
 	}

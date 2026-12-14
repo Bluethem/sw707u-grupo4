@@ -1,6 +1,8 @@
 export type EstadoSolicitud = "pendiente" | "aprobada" | "rechazada";
 
 export type Solicitud = {
+  /** Régimen declarado por la empresa al registrarse (vacío si no lo indicó). */
+  regimen?: string;
   id: string;
   ruc: string;
   razon_social: string;

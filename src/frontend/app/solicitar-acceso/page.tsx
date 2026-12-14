@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
 import { ModalShell } from "@/components/admin/ModalShell";
 import { ApiError, apiFetch } from "@/lib/api";
 import { rucValido } from "@/lib/empresa";
 
 type Modo = "empresa" | "desarrollador";
+
+type RegimenPublico = { codigo: string; nombre: string; descripcion: string; permite_factura: boolean };
 
 const ayuda: React.CSSProperties = { margin: 0, fontSize: "13px", color: "var(--color-warm-gray)" };
 
@@ -30,6 +32,14 @@ export default function SolicitarAccesoPage() {
   const [empresaAdmin, setEmpresaAdmin] = useState("");
   const [empresaEmail, setEmpresaEmail] = useState("");
   const [aceptaPrivacidad, setAceptaPrivacidad] = useState(false);
+  const [empresaRegimen, setEmpresaRegimen] = useState("");
+  const [regimenes, setRegimenes] = useState<RegimenPublico[]>([]);
+
+  useEffect(() => {
+    apiFetch<RegimenPublico[]>("/api/v1/publico/regimenes", { token: null })
+      .then(setRegimenes)
+      .catch(() => setRegimenes([]));
+  }, []);
   const [mensaje, setMensaje] = useState<string | undefined>();
   const [sinNegocio, setSinNegocio] = useState<RucSinNegocio | null>(null);
 
@@ -74,6 +84,7 @@ export default function SolicitarAccesoPage() {
             admin_nombre: empresaAdmin.trim(),
             admin_email: empresaEmail.trim(),
             acepta_privacidad: aceptaPrivacidad,
+            regimen: empresaRegimen,
           },
         });
         setMensaje(res?.mensaje);
@@ -196,6 +207,33 @@ export default function SolicitarAccesoPage() {
                   onChange={(e) => setEmpresaEmail(e.target.value)}
                   required
                 />
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "13px" }}>
+                  <span>Régimen tributario</span>
+                  <select
+                    value={empresaRegimen}
+                    onChange={(e) => setEmpresaRegimen(e.target.value)}
+                    required
+                    style={{
+                      padding: "8px 12px",
+                      borderRadius: "var(--radius-inputs)",
+                      border: "1px solid var(--color-stone-muted)",
+                      fontSize: "var(--text-body)",
+                      background: "var(--color-pure-white)",
+                    }}
+                  >
+                    <option value="">Elige el régimen de tu ficha RUC…</option>
+                    {regimenes.map((r) => (
+                      <option key={r.codigo} value={r.codigo}>
+                        {r.nombre}
+                        {r.permite_factura ? "" : " (solo boletas)"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p style={ayuda}>
+                  Lo encuentras en tu ficha RUC (SUNAT SOL → Mi RUC y otros registros) o te lo dice tu contador. En el
+                  Nuevo RUS solo se pueden emitir boletas.
+                </p>
                 <p style={ayuda}>
                   Verificamos el RUC con el padrón de SUNAT (debe estar activo y habido) y te enviaremos un correo para
                   confirmar tu dirección. La cuenta de administrador se crea al aprobar la solicitud.

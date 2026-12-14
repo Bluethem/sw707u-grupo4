@@ -147,6 +147,7 @@ func run() error {
 		blobs = storage.NewFS(cfg.BlobDir)
 	}
 
+	tributarioRepo := postgres.NewTributarioRepository(pool)
 	emisor := &factapp.Emisor{
 		UoW:       uow,
 		Stock:     postgres.NewStock(),
@@ -159,11 +160,13 @@ func run() error {
 		PDF:       pdf.New(cfg.FrontendPublicURL),
 		Storage:   blobs,
 		Empresas:  emisorEmpresaReader{repo: empresas},
+		Notas:     comprobantes,
+		Regimen:   tributarioRepo,
 	}
 	query := postgres.NewComprobanteQuery(pool)
 	comprobanteSvc := &factapp.Comprobantes{
 		UoW: uow, Query: query, Lifecycle: comprobantes,
-		Outbox: postgres.NewOutbox(), OutboxRead: query,
+		Outbox: postgres.NewOutbox(), OutboxRead: query, Notas: query,
 	}
 	resumenRepo := postgres.NewResumenRepository(pool)
 	resumenSvc := &factapp.Resumenes{
@@ -192,6 +195,8 @@ func run() error {
 		Catalogos:           postgres.NewCatalogosPlataforma(pool),
 		Perfiles:            postgres.NewPerfilesRepository(pool),
 		PadronCarga:         padronCarga,
+		Tributario:          postgres.NewTributarioRepository(pool),
+		Tareas:              postgres.NewTareasRepository(pool),
 		SolicitudesUsuario:  solicitudesUsuarioRepo,
 		Empresas:            empresas,
 		PlatformAdmins:      platformAdminsRepo,

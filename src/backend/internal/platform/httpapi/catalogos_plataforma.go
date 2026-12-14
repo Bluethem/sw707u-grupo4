@@ -119,7 +119,7 @@ func (a *API) catalogosSunatHabilitados(w http.ResponseWriter, r *http.Request) 
 		Descripcion string `json:"descripcion"`
 		Valor       string `json:"valor"`
 	}
-	unidades, afectaciones := []opcion{}, []opcion{}
+	unidades, afectaciones, motivos := []opcion{}, []opcion{}, []opcion{}
 	for _, i := range items {
 		if !i.Soportado {
 			continue
@@ -129,13 +129,16 @@ func (a *API) catalogosSunatHabilitados(w http.ResponseWriter, r *http.Request) 
 			valor = *i.Valor
 		}
 		o := opcion{Codigo: i.Codigo, Descripcion: i.Descripcion, Valor: valor}
-		if i.Catalogo == postgres.CatalogoUnidades {
+		switch i.Catalogo {
+		case postgres.CatalogoUnidades:
 			unidades = append(unidades, o)
-		} else {
+		case postgres.CatalogoMotivosNC:
+			motivos = append(motivos, o)
+		default:
 			afectaciones = append(afectaciones, o)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"unidades": unidades, "afectaciones": afectaciones})
+	writeJSON(w, http.StatusOK, map[string]any{"unidades": unidades, "afectaciones": afectaciones, "motivos_nota_credito": motivos})
 }
 
 // GET /api/v1/plataforma/parametros

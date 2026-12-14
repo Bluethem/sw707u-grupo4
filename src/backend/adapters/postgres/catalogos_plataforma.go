@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	facturaciondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/domain"
 	"regexp"
 	"strconv"
 	"strings"
@@ -19,6 +20,8 @@ import (
 const (
 	CatalogoUnidades     = "03"
 	CatalogoAfectaciones = "07"
+	// CatalogoMotivosNC: tipos de nota de crédito (catálogo 09).
+	CatalogoMotivosNC = "09"
 )
 
 // ItemCatalogo es una fila de un catálogo SUNAT.
@@ -65,11 +68,14 @@ func NewCatalogosPlataforma(pool *pgxpool.Pool) *CatalogosPlataforma {
 	return &CatalogosPlataforma{pool: pool}
 }
 
-func catalogoValido(c string) bool { return c == CatalogoUnidades || c == CatalogoAfectaciones }
+func catalogoValido(c string) bool {
+	return c == CatalogoUnidades || c == CatalogoAfectaciones || c == CatalogoMotivosNC
+}
 
 // usoSQL cuenta los productos que usan el código (unidad o afectación).
 const usoSQL = `CASE c.catalogo
   WHEN '03' THEN (SELECT count(*) FROM productos p WHERE p.unidad = c.codigo)
+  WHEN '09' THEN (SELECT count(*) FROM comprobantes n WHERE n.tipo = 'nota_credito' AND n.nc_motivo = c.codigo)
   ELSE (SELECT count(*) FROM productos p WHERE c.valor IS NOT NULL AND p.afectacion = c.valor) END`
 
 // Listar devuelve un catálogo (o todos si catalogo es "").
@@ -120,12 +126,12 @@ func (r *CatalogosPlataforma) Crear(ctx context.Context, catalogo, codigo, descr
 		return ItemCatalogo{}, fmt.Errorf("%w: catálogo desconocido %q", gestiondomain.ErrInvalido, catalogo)
 	case catalogo == CatalogoUnidades && !reCodigoUnidad.MatchString(codigo):
 		return ItemCatalogo{}, fmt.Errorf("%w: el código de unidad (UN/ECE rec 20) tiene de 1 a 3 letras o números", gestiondomain.ErrInvalido)
-	case catalogo == CatalogoAfectaciones && !reCodigoAfectacion.MatchString(codigo):
+	case (catalogo == CatalogoAfectaciones || catalogo == CatalogoMotivosNC) && !reCodigoAfectacion.MatchString(codigo):
 		return ItemCatalogo{}, fmt.Errorf("%w: el código de afectación tiene 2 dígitos", gestiondomain.ErrInvalido)
 	case descripcion == "" || len(descripcion) > 120:
 		return ItemCatalogo{}, fmt.Errorf("%w: descripción requerida (máximo 120 caracteres)", gestiondomain.ErrInvalido)
 	}
-	soportado := catalogo == CatalogoUnidades
+	soportado := catalogo == CatalogoUnidades || (catalogo == CatalogoMotivosNC && facturaciondomain.MotivoNCSoportado(codigo))
 	tag, err := r.pool.Exec(ctx, `
 		INSERT INTO catalogo_sunat (catalogo, codigo, descripcion, soportado, habilitado, oficial, orden, actualizado_por)
 		VALUES ($1, $2, $3, $4, false, false,
@@ -224,6 +230,20 @@ func (r *CatalogosPlataforma) Eliminar(ctx context.Context, catalogo, codigo str
 		return fmt.Errorf("eliminar código de catálogo: %w", err)
 	}
 	return tx.Commit(ctx)
+}
+
+// MotivoNCHabilitado devuelve la descripción del motivo de nota de crédito
+// si el superadmin lo tiene habilitado.
+func (r *CatalogosPlataforma) MotivoNCHabilitado(ctx context.Context, codigo string) (string, bool, error) {
+	var desc string
+	err := r.pool.QueryRow(ctx, `SELECT descripcion FROM catalogo_sunat WHERE catalogo = '09' AND codigo = $1 AND habilitado`, codigo).Scan(&desc)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return desc, true, nil
 }
 
 // ------------------------------------------------------------- parámetros

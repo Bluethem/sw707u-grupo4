@@ -27,6 +27,9 @@ type ProcesadorEnvio struct {
 	// cuando no está en el storage. Sin él, un XML faltante falla el trabajo.
 	Documentos  *Documentos
 	Webhooks    ports.WebhookPublisher
+	// Stock (opcional) repone lo vendido cuando SUNAT acepta una anulación o
+	// una nota de crédito.
+	Stock       ports.StockReposicion
 	BatchSize   int
 	MaxIntentos int
 	BackoffBase time.Duration
@@ -117,12 +120,16 @@ func (p *ProcesadorEnvio) procesarEnvioComprobante(ctx context.Context, job port
 		return p.reintentarOFallar(ctx, job, err.Error())
 	}
 
+	p.guardarRespuesta(ctx, c.ID, res.Codigo, res.Mensaje)
 	if res.Aceptado {
 		if len(res.CDR) > 0 && p.Storage != nil {
 			_ = p.Storage.Guardar(ctx, c.ID+".cdr", res.CDR)
 		}
 		if err := p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoAceptado); err != nil {
 			return err
+		}
+		if c.Tipo == domain.TipoNotaCredito && c.Referencia != nil && domain.MotivoNCReponeStock(c.Referencia.Motivo) {
+			p.reponerStock(ctx, c.ID, fmt.Sprintf("Nota de crédito %s-%d", c.Serie, c.Numero))
 		}
 		p.emitirWebhook(ctx, c.EmpresaID, c.ID, ports.WebhookComprobanteAceptado)
 		return p.Outbox.Complete(ctx, job.ID)
@@ -205,6 +212,9 @@ func (p *ProcesadorEnvio) procesarResumenDiario(ctx context.Context, job ports.O
 			}
 			if err := p.Comprobantes.UpdateEstado(ctx, item.ComprobanteID, nuevo); err != nil {
 				return err
+			}
+			if item.Anulado {
+				p.reponerStock(ctx, item.ComprobanteID, "Anulación de boleta (resumen "+ubl.IDResumen("RC", r.Generado, r.Correlativo)+")")
 			}
 			p.emitirWebhook(ctx, r.EmpresaID, item.ComprobanteID, evento)
 		}
@@ -317,6 +327,7 @@ func (p *ProcesadorEnvio) procesarBajaFactura(ctx context.Context, job ports.Out
 		if err := p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoAnulada); err != nil {
 			return err
 		}
+		p.reponerStock(ctx, c.ID, fmt.Sprintf("Anulación de %s-%d", c.Serie, c.Numero))
 		p.emitirWebhook(ctx, c.EmpresaID, c.ID, ports.WebhookComprobanteAnulado)
 		return p.Outbox.Complete(ctx, job.ID)
 	default:
@@ -420,6 +431,30 @@ func (p *ProcesadorEnvio) now() time.Time {
 		return p.Now()
 	}
 	return time.Now()
+}
+
+// reponerStock devuelve al almacén lo del comprobante. Es idempotente; si
+// falla queda en el log y el administrador puede ajustar el stock a mano.
+func (p *ProcesadorEnvio) reponerStock(ctx context.Context, comprobanteID, motivo string) {
+	if p.Stock == nil {
+		return
+	}
+	if err := p.Stock.Reponer(ctx, comprobanteID, motivo); err != nil {
+		log.Printf("worker: reponer stock de %s: %v", comprobanteID, err)
+	}
+}
+
+// guardarRespuesta guarda código y mensaje de SUNAT si el store lo permite.
+func (p *ProcesadorEnvio) guardarRespuesta(ctx context.Context, comprobanteID, codigo, mensaje string) {
+	g, ok := p.Comprobantes.(interface {
+		GuardarRespuestaSunat(ctx context.Context, id, codigo, mensaje string) error
+	})
+	if !ok || (codigo == "" && mensaje == "") {
+		return
+	}
+	if err := g.GuardarRespuestaSunat(ctx, comprobanteID, codigo, mensaje); err != nil {
+		log.Printf("worker: guardar respuesta sunat de %s: %v", comprobanteID, err)
+	}
 }
 
 func (p *ProcesadorEnvio) emitirWebhook(ctx context.Context, empresaID, comprobanteID, evento string) {

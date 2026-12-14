@@ -123,6 +123,9 @@ type Solicitud struct {
 	RevisadoEn    *time.Time      `json:"revisado_en,omitempty"`
 	CreadoEn      time.Time       `json:"creado_en"`
 
+	// Regimen declarado por la empresa (rus, especial, mype, general; vacío
+	// si no lo indicó). El superadmin lo confirma con la ficha RUC.
+	Regimen           string           `json:"regimen"`
 	EmailVerificadoEn *time.Time       `json:"email_verificado_en,omitempty"`
 	ConsentimientoEn  *time.Time       `json:"consentimiento_en,omitempty"`
 	PoliticaVersion   string           `json:"politica_version,omitempty"`
@@ -137,6 +140,7 @@ type NuevaSolicitud struct {
 	RazonSocial string
 	AdminNombre string
 	AdminEmail  string
+	Regimen     string
 	// AceptaPrivacidad: consentimiento expreso para tratar los datos
 	// personales del responsable (Ley 29733, art. 13).
 	AceptaPrivacidad bool
@@ -148,6 +152,7 @@ func (n NuevaSolicitud) Normalizar() NuevaSolicitud {
 		RazonSocial: strings.TrimSpace(n.RazonSocial),
 		AdminNombre: strings.TrimSpace(n.AdminNombre),
 		AdminEmail:  gestiondomain.NormalizarEmail(n.AdminEmail),
+		Regimen:     strings.ToLower(strings.TrimSpace(n.Regimen)),
 
 		AceptaPrivacidad: n.AceptaPrivacidad,
 	}
@@ -165,6 +170,11 @@ func (n NuevaSolicitud) Validar() error {
 	}
 	if len(n.RazonSocial) > 200 || len(n.AdminNombre) > 120 {
 		return fmt.Errorf("%w: nombre demasiado largo", gestiondomain.ErrInvalido)
+	}
+	if n.Regimen != "" {
+		if err := gestiondomain.ValidarRegimen(n.Regimen); err != nil {
+			return err
+		}
 	}
 	if !n.AceptaPrivacidad {
 		return ErrSinConsentimiento

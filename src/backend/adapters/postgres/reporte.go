@@ -33,7 +33,7 @@ func (r *ReporteRepository) Ventas(
 		WHERE empresa_id = $1
 		  AND creado_en >= $2
 		  AND creado_en < $3
-		  AND estado NOT IN ('ANULADA', 'PENDIENTE_BAJA')
+		  AND estado NOT IN ('ANULADA', 'PENDIENTE_BAJA', 'RECHAZADO')
 		GROUP BY tipo
 		ORDER BY tipo`,
 		empresaID, desde, hastaExclusivo,
@@ -50,6 +50,13 @@ func (r *ReporteRepository) Ventas(
 		}
 		rep.PorTipo = append(rep.PorTipo, row)
 		rep.Totales.Cantidad += row.Cantidad
+		if row.Tipo == "nota_credito" {
+			// Las notas de crédito devuelven dinero: restan de las ventas.
+			rep.Totales.ValorVenta = rep.Totales.ValorVenta.Sub(row.ValorVenta)
+			rep.Totales.IGV = rep.Totales.IGV.Sub(row.IGV)
+			rep.Totales.Total = rep.Totales.Total.Sub(row.Total)
+			continue
+		}
 		rep.Totales.ValorVenta = rep.Totales.ValorVenta.Add(row.ValorVenta)
 		rep.Totales.IGV = rep.Totales.IGV.Add(row.IGV)
 		rep.Totales.Total = rep.Totales.Total.Add(row.Total)

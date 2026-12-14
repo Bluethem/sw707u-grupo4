@@ -23,6 +23,7 @@ func (a *API) crearSolicitudAcceso(w http.ResponseWriter, r *http.Request) {
 		AdminNombre      string `json:"admin_nombre"`
 		AdminEmail       string `json:"admin_email"`
 		AceptaPrivacidad bool   `json:"acepta_privacidad"`
+		Regimen          string `json:"regimen"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
@@ -30,7 +31,7 @@ func (a *API) crearSolicitudAcceso(w http.ResponseWriter, r *http.Request) {
 	solicitud, token, err := a.solicitudes.Crear(r.Context(), plataformadomain.NuevaSolicitud{
 		RUC: input.RUC, RazonSocial: input.RazonSocial,
 		AdminNombre: input.AdminNombre, AdminEmail: input.AdminEmail,
-		AceptaPrivacidad: input.AceptaPrivacidad,
+		AceptaPrivacidad: input.AceptaPrivacidad, Regimen: input.Regimen,
 	})
 	var sinNegocio *plataformadomain.ErrRUCSinNegocio
 	if errors.As(err, &sinNegocio) {

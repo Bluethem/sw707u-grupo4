@@ -29,6 +29,7 @@ export function seccionesPara(rol: RolUsuario | null): Seccion[] {
     items: [
       { href: "/admin/resumenes", label: "Resúmenes" },
       { href: "/admin/reportes", label: "Reportes" },
+      { href: "/admin/periodos", label: "Periodos tributarios" },
       { href: "/admin/auditoria", label: "Auditoría" },
     ],
   };
@@ -63,11 +64,13 @@ export function seccionesPara(rol: RolUsuario | null): Seccion[] {
         {
           titulo: "Plataforma",
           items: [
+            { href: "/plataforma/inicio", label: "Inicio y tareas" },
             { href: "/plataforma/solicitudes", label: "Solicitudes" },
             { href: "/plataforma/consulta-ruc", label: "Consulta RUC" },
             { href: "/plataforma/empresas", label: "Empresas" },
             { href: "/plataforma/usuarios", label: "Usuarios" },
             { href: "/plataforma/catalogos", label: "Catálogos SUNAT" },
+            { href: "/plataforma/tributario", label: "Regímenes y cronograma" },
             { href: "/plataforma/parametros", label: "Parámetros" },
             { href: "/plataforma/auditoria", label: "Auditoría" },
           ],

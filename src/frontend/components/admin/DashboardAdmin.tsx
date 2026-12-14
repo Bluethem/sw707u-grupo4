@@ -1,5 +1,6 @@
 "use client";
 
+import { TareasPanel } from "@/components/shell/TareasPanel";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -128,6 +129,8 @@ export function DashboardAdmin() {
       {error ? (
         <p style={{ color: "var(--color-error-text)", margin: "0 0 var(--spacing-16)" }}>{error}</p>
       ) : null}
+
+      <TareasPanel />
 
       <Card style={{ padding: "var(--spacing-16)", boxShadow: "none", marginBottom: "var(--spacing-16)" }}>
         <div

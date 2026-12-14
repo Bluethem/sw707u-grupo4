@@ -33,7 +33,23 @@ type StockLinea struct {
 }
 
 type StockPort interface {
-	Descontar(ctx context.Context, tx Tx, empresaID string, lineas []StockLinea) error
+	// Descontar resta el stock vendido y deja un movimiento "venta" ligado al
+	// comprobante en el historial de cada producto.
+	Descontar(ctx context.Context, tx Tx, empresaID, comprobanteID string, lineas []StockLinea) error
+}
+
+// StockReposicion devuelve al almacén lo vendido en un comprobante cuando
+// SUNAT acepta su anulación o una nota de crédito. Es idempotente: reponer
+// dos veces el mismo comprobante no duplica el stock.
+type StockReposicion interface {
+	Reponer(ctx context.Context, comprobanteID, motivo string) error
+}
+
+// NotaCreditoOrigen es el comprobante que se va a acreditar, bloqueado en la
+// transacción, con lo ya acreditado por notas anteriores (por id de línea).
+type NotaCreditoOrigen struct {
+	Comprobante *domain.Comprobante
+	Acreditado  map[int64]int64
 }
 
 type SeriesRepository interface {
@@ -43,6 +59,13 @@ type SeriesRepository interface {
 type ComprobanteRepository interface {
 	GetByIdempotencyKey(ctx context.Context, tx Tx, empresaID, key string) (*domain.Comprobante, error)
 	Insert(ctx context.Context, tx Tx, c *domain.Comprobante) error
+}
+
+// NotaCreditoRepository lee el comprobante a acreditar dentro de la
+// transacción de emisión (con bloqueo, para que dos notas simultáneas no
+// acrediten más de lo vendido).
+type NotaCreditoRepository interface {
+	OrigenNotaCredito(ctx context.Context, tx Tx, empresaID, comprobanteID string) (*NotaCreditoOrigen, error)
 }
 
 type ListFilter struct {

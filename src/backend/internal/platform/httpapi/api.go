@@ -55,6 +55,10 @@ type Dependencies struct {
 	Perfiles *postgres.PerfilesRepository
 	// PadronCarga: actualización del padrón de SUNAT desde la web.
 	PadronCarga *postgres.PadronCarga
+	// Tributario: regímenes, cronograma y periodos tributarios.
+	Tributario *postgres.TributarioRepository
+	// Tareas: pendientes de mantenimiento del inicio.
+	Tareas *postgres.TareasRepository
 	// DatosPersonales atiende los derechos ARCO de los clientes (Ley 29733).
 	DatosPersonales DatosPersonalesStore
 	Credenciales    *factapp.CredencialesSunat
@@ -100,6 +104,8 @@ type API struct {
 	catalogos           *postgres.CatalogosPlataforma
 	perfiles            *postgres.PerfilesRepository
 	padronCarga         *postgres.PadronCarga
+	tributario          *postgres.TributarioRepository
+	tareas              *postgres.TareasRepository
 	credenciales        *factapp.CredencialesSunat
 	apiKeys             APIKeysStore
 	solicitudes         *plataformaapp.Service
@@ -131,6 +137,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		catalogos:           deps.Catalogos,
 		perfiles:            deps.Perfiles,
 		padronCarga:         deps.PadronCarga,
+		tributario:          deps.Tributario,
+		tareas:              deps.Tareas,
 		apiKeys:             deps.APIKeys,
 		solicitudes:         deps.Solicitudes,
 		solicitudesUsuario:  deps.SolicitudesUsuario,
@@ -152,6 +160,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("POST /api/v1/publico/consulta", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.consultaPublica)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/pdf", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarPDFPublico)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/xml", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarXMLPublico)))
+	mux.Handle("GET /api/v1/publico/regimenes", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.regimenesPublicos)))
 	mux.Handle("POST /api/v1/solicitudes-acceso",
 		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudAcceso)))
 	mux.Handle("POST /api/v1/solicitudes-acceso/verificar",
@@ -226,6 +235,15 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.listarComprobantes))
 	mux.Handle("POST /api/v1/comprobantes/{id}/reenviar", session(admins...)(api.reenviarComprobante))
 	mux.Handle("POST /api/v1/comprobantes/{id}/baja", session(admins...)(api.solicitarBajaComprobante))
+	mux.Handle("POST /api/v1/comprobantes/{id}/nota-credito", session(admins...)(api.emitirNotaCredito))
+
+	// Periodos tributarios: apoyo a la declaración mensual (solo estimaciones).
+	mux.Handle("GET /api/v1/periodos", session(admins...)(api.listarPeriodos))
+	mux.Handle("GET /api/v1/periodos/registro-ventas.csv", session(admins...)(api.registroVentasCSV))
+	mux.Handle("PUT /api/v1/periodos/{periodo}", session(admins...)(api.guardarPeriodo))
+	mux.Handle("POST /api/v1/periodos/{periodo}/cerrar", session(admins...)(api.cerrarPeriodo))
+	mux.Handle("GET /api/v1/empresas/me/reglas", session(tenant...)(api.reglasEmpresa))
+	mux.Handle("GET /api/v1/tareas", session(todos...)(api.listarTareas))
 
 	mux.Handle("POST /api/v1/resumenes", session(admins...)(api.generarResumen))
 	mux.Handle("GET /api/v1/resumenes", session(admins...)(api.listarResumenes))
@@ -284,6 +302,10 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("PATCH /api/v1/plataforma/catalogos-sunat/{catalogo}/{codigo}", session(superadmins...)(api.actualizarItemCatalogoSunat))
 	mux.Handle("DELETE /api/v1/plataforma/catalogos-sunat/{catalogo}/{codigo}", session(superadmins...)(api.eliminarItemCatalogoSunat))
 	mux.Handle("GET /api/v1/plataforma/parametros", session(superadmins...)(api.listarParametros))
+	mux.Handle("GET /api/v1/plataforma/regimenes", session(superadmins...)(api.listarRegimenes))
+	mux.Handle("PUT /api/v1/plataforma/regimenes/{codigo}", session(superadmins...)(api.actualizarRegimen))
+	mux.Handle("GET /api/v1/plataforma/cronograma", session(superadmins...)(api.obtenerCronograma))
+	mux.Handle("PUT /api/v1/plataforma/cronograma/{anio}", session(superadmins...)(api.guardarCronograma))
 	mux.Handle("PATCH /api/v1/plataforma/parametros/{clave}", session(superadmins...)(api.actualizarParametro))
 	mux.Handle("GET /api/v1/catalogos-sunat", session(todos...)(api.catalogosSunatHabilitados))
 	mux.Handle("GET /api/v1/usuarios/limite-cajeros", session(admins...)(api.limiteCajerosEmpresa))
