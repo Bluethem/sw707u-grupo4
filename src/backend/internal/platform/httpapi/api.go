@@ -282,6 +282,8 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 
 	mux.Handle("GET /api/v1/auditoria", session(admins...)(api.listarAuditoria))
 	mux.Handle("GET /api/v1/empresas/me", session(admins...)(api.obtenerEmpresa))
+	mux.Handle("GET /api/v1/empresas/me/logo", session(tenant...)(api.obtenerLogoEmpresa))
+	mux.Handle("PUT /api/v1/empresas/me/logo", session(admins...)(api.guardarLogoEmpresa))
 	mux.Handle("PATCH /api/v1/empresas/me", session(admins...)(api.actualizarEmpresa))
 	mux.Handle("GET /api/v1/empresas/me/sunat", session(admins...)(api.obtenerCredencialesSunat))
 	mux.Handle("PUT /api/v1/empresas/me/sunat", session(admins...)(api.guardarCredencialesSunat))

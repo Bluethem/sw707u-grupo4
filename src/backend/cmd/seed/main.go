@@ -11,6 +11,9 @@ import (
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres/migrate"
 	gestionapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/app"
 	gestiondomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
+	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
+	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -22,6 +25,9 @@ const (
 	defaultAdminPassword  = "Admin123!"
 	defaultCajeroEmail    = "cajero@flowfacture.local"
 	defaultCajeroPassword = "Cajero123!"
+	// Superadmin de demo (dueño de la plataforma): solo para desarrollo local.
+	defaultSuperEmail    = "superadmin@flowfacture.local"
+	defaultSuperPassword = "Super123!"
 	defaultProductoCodigo = "SKU-1"
 )
 
@@ -65,6 +71,13 @@ func run() error {
 	cajeroEmail := getenv("SEED_CAJERO_EMAIL", defaultCajeroEmail)
 	cajeroPassword := getenv("SEED_CAJERO_PASSWORD", defaultCajeroPassword)
 
+	superEmail := gestiondomain.NormalizarEmail(getenv("SEED_SUPERADMIN_EMAIL", defaultSuperEmail))
+	superPassword := getenv("SEED_SUPERADMIN_PASSWORD", defaultSuperPassword)
+	superCreado, err := ensureSuperadmin(ctx, pool, superEmail, superPassword)
+	if err != nil {
+		return err
+	}
+
 	empresaID, createdFresh, err := ensureEmpresa(ctx, pool, service, ruc, razonSocial)
 	if err != nil {
 		return err
@@ -100,6 +113,11 @@ func run() error {
 	fmt.Printf("Seed completado\nEmpresa: %s (%s)\nAdmin: %s / %s\nCajero: %s / %s\nSeries: B001, F001\nProductos: %d (incluye %s)\nClientes: %d\n",
 		razonSocial, ruc, adminEmail, adminPassword, cajeroEmail, cajeroPassword,
 		len(demoProductos), defaultProductoCodigo, len(demoClientes))
+	if superCreado {
+		fmt.Printf("Superadmin: %s / %s (creado)\n", superEmail, superPassword)
+	} else {
+		fmt.Printf("Superadmin: %s (ya existía; su contraseña no se cambió)\n", superEmail)
+	}
 	if createdFresh {
 		fmt.Println("Empresa creada en esta ejecución.")
 	} else {
@@ -212,4 +230,30 @@ func getenv(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// ensureSuperadmin crea el superadmin de demo si no existe. Si ya existe no
+// toca su contraseña (puede haberla cambiado desde Mi perfil).
+func ensureSuperadmin(ctx context.Context, pool *pgxpool.Pool, email, password string) (bool, error) {
+	if err := gestiondomain.ValidarEmail(email); err != nil {
+		return false, fmt.Errorf("SEED_SUPERADMIN_EMAIL: %w", err)
+	}
+	repo := postgres.NewPlatformAdminRepository(pool)
+	existente, err := repo.ObtenerPorEmail(ctx, email)
+	if err != nil {
+		return false, fmt.Errorf("buscar superadmin: %w", err)
+	}
+	if existente != nil {
+		return false, nil
+	}
+	hash, err := platformauth.HashPassword(password)
+	if err != nil {
+		return false, err
+	}
+	if _, err := repo.Crear(ctx, plataformadomain.Admin{
+		ID: uuid.NewString(), Email: email, PasswordHash: hash, Nombre: "Superadmin demo", Activo: true,
+	}); err != nil {
+		return false, fmt.Errorf("crear superadmin: %w", err)
+	}
+	return true, nil
 }

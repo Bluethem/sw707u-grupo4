@@ -54,7 +54,7 @@ export function seccionesPara(rol: RolUsuario | null): Seccion[] {
 
   switch (rol) {
     case "cajero":
-      return [{ titulo: "Operación", items: [{ href: "/caja", label: "Caja" }, { href: "/comprobantes", label: "Comprobantes" }] }];
+      return [{ titulo: "Operación", items: [{ href: "/caja", label: "Caja" }, { href: "/catalogo", label: "Catálogo" }, { href: "/comprobantes", label: "Comprobantes" }] }];
     case "desarrollador":
       return [desarrollo];
     case "administrador":

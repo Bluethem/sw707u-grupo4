@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui";
 import { homePathForRol } from "@/lib/auth";
 import { seccionesPara, type NavItem, type Seccion } from "@/lib/navegacion";
+import { useLogoEmpresa } from "@/lib/logo";
 import { guardarPerfil, usePerfil } from "@/lib/perfil";
 import { ROL_LABEL } from "@/lib/usuarios";
 import { useAuth } from "./AuthProvider";
@@ -82,6 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const contexto =
     rol === "superadmin" ? "Plataforma" : (me?.empresa?.razon_social ?? "");
+  const logoEmpresa = useLogoEmpresa(rol && rol !== "superadmin" ? me?.empresa?.ruc : undefined);
   const etiquetaRol = rol ? (ROL_LABEL[rol] ?? rol) : "";
   const nombre = me?.usuario.nombre || me?.usuario.email || "";
 
@@ -109,6 +111,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           Flow<span className="highlight-span">Facture</span>
         </Link>
+        {logoEmpresa ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={logoEmpresa}
+            alt={`Logo de ${contexto}`}
+            style={{ maxHeight: 32, maxWidth: 110, objectFit: "contain" }}
+          />
+        ) : null}
         <div className="app-topbar-context">
           <span style={{ fontSize: "12px", color: "var(--color-warm-gray)" }}>{contexto}</span>
           {rol ? (

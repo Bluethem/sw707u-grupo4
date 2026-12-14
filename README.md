@@ -74,6 +74,20 @@ docker compose -f docker-compose.yml -f docker-compose.sunat-sim.yml up --build
 |---|---|---|
 | Administrador | `admin@flowfacture.local` | `Admin123!` |
 | Cajero | `cajero@flowfacture.local` | `Cajero123!` |
+| Superadmin (plataforma) | `superadmin@flowfacture.local` | `Super123!` |
+
+El seed (`go run ./cmd/seed`) crea los tres usuarios si no existen. Si ya existen, **no cambia sus contraseñas** (pueden haberse cambiado desde *Mi perfil*). Se pueden cambiar con `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`, `SEED_CAJERO_EMAIL`/`SEED_CAJERO_PASSWORD` y `SEED_SUPERADMIN_EMAIL`/`SEED_SUPERADMIN_PASSWORD`.
+
+> Son credenciales **solo para desarrollo local**. En un servidor real no ejecutes el seed de demo y crea el superadmin con el comando `superadmin` (más abajo) y una contraseña propia.
+
+**Qué ve cada rol**
+
+| Rol | Pertenece a | Puede |
+|---|---|---|
+| Superadmin | La plataforma (no a una empresa) | Aprobar altas de empresas, ver todas las empresas y sus usuarios, límite de cajeros, catálogos SUNAT, parámetros, regímenes y cronograma, APIs de consulta RUC y padrón, auditoría de plataforma. |
+| Administrador | Su empresa | Todo lo de su empresa: caja, comprobantes, anulaciones y notas de crédito, productos y stock, clientes, series, usuarios (cajeros), reportes, periodos tributarios y registro de ventas (la parte del contador), datos de la empresa, **logo**, credenciales SUNAT y consulta RUC. |
+| Cajero | Su empresa | Caja (vender), **Catálogo** (consultar precio y stock, solo lectura) y Comprobantes. Ve el logo de su empresa en la barra superior. |
+| Desarrollador | Su empresa | API keys, webhooks, consumo y documentación de la API. |
 
 ### Solicitudes de acceso (empresas externas)
 
@@ -86,7 +100,8 @@ El alta de una empresa externa se hace por solicitud y aprobación:
 
 - **Desarrollador interno**: el admin lo crea en `/admin/usuarios` con rol `desarrollador`; recibe invitación/contraseña temporal y gestiona API keys.
 - **Desarrollador externo**: entra a `/solicitar-acceso` → pestaña “Soy desarrollador”, indica el RUC de la empresa y su correo. El **admin del tenant** aprueba en `/admin/solicitudes`. Al aprobar se crea el usuario y se muestra su contraseña temporal una vez.
-- **Cajero**: el admin lo crea en `/admin/usuarios` con rol `cajero`. Solo accede a Caja, Comprobantes y Mi cuenta.
+- **Cajero**: el admin lo crea en `/admin/usuarios` con rol `cajero` (hasta el límite que fije el superadmin). Accede a Caja, Catálogo (`/catalogo`, solo lectura), Comprobantes y Mi perfil.
+- **Logo de la empresa**: el admin lo sube en `/admin/empresa` → “Logo de la empresa”. Se muestra en la barra superior del administrador y de sus cajeros.
 
 ### Plataforma (superadmin)
 
@@ -126,6 +141,10 @@ EMAIL_REPLY_TO=soporte@tudominio.com
 ```
 
 `EMAIL_FROM` debe usar un dominio verificado en [resend.com/domains](https://resend.com/domains). El worker procesa `email_outbox` y reintenta con backoff.
+
+**Remitente:** todos los correos (invitaciones, confirmación del alta, código para cambiar la contraseña, enlace de “Olvidé mi contraseña” y aviso de cambio) salen de la dirección de `EMAIL_FROM`. Con `EMAIL_ENABLED=false` (desarrollo) no se envía nada: el código y los enlaces se escriben en el log de la API (`.devlocal/logs/api.log`).
+
+**Contraseña:** cambiarla desde *Mi perfil* pide un código de 6 dígitos enviado al correo (vence en 15 min, 5 intentos). En el inicio de sesión, “¿Olvidaste tu contraseña?” envía un enlace de un solo uso (30 min). Tras cualquier cambio llega un aviso al correo.
 
 Las invitaciones se envían al crear usuarios (admin, cajero, desarrollador) y al aprobar una empresa. El enlace apunta a `/invitacion/{token}` y permite crear la contraseña una sola vez.
 
