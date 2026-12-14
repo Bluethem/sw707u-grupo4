@@ -112,6 +112,11 @@ export default function LoginPage() {
             {submitting ? "Ingresando…" : "Iniciar sesión"}
           </Button>
         </form>
+        <p style={{ textAlign: "center", margin: "var(--spacing-12) 0 0", fontSize: "13px" }}>
+          <Link href="/olvide-password" style={{ color: "var(--color-cyan-edge)" }}>
+            ¿Olvidaste tu contraseña?
+          </Link>
+        </p>
         <p style={{ textAlign: "center", margin: "var(--spacing-16) 0 0", fontSize: "13px", color: "var(--color-warm-gray)" }}>
           ¿Tu empresa aún no tiene cuenta?{" "}
           <Link href="/solicitar-acceso" style={{ color: "var(--color-cyan-edge)" }}>

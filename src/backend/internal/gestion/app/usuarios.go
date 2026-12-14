@@ -179,20 +179,40 @@ func (s *Usuarios) registrarActualizacion(ctx context.Context, actorID string, a
 
 // CambiarPassword cambia la contraseña del propio usuario: exige la actual.
 func (s *Usuarios) CambiarPassword(ctx context.Context, empresaID, usuarioID, actual, nueva string) error {
-	usuario, err := s.repo.Obtener(ctx, empresaID, usuarioID)
+	_, hash, err := s.PrepararCambioPassword(ctx, empresaID, usuarioID, actual, nueva)
 	if err != nil {
 		return err
 	}
+	return s.EstablecerPasswordHash(ctx, empresaID, usuarioID, hash)
+}
+
+// PrepararCambioPassword valida la contraseña actual y la nueva y devuelve el
+// hash de la nueva sin aplicarlo (se aplica al confirmar el código por correo).
+func (s *Usuarios) PrepararCambioPassword(ctx context.Context, empresaID, usuarioID, actual, nueva string) (domain.Usuario, string, error) {
+	usuario, err := s.repo.Obtener(ctx, empresaID, usuarioID)
+	if err != nil {
+		return domain.Usuario{}, "", err
+	}
 	if !platformauth.CheckPassword(usuario.PasswordHash, actual) {
-		return fmt.Errorf("%w: la contraseña actual no es correcta", domain.ErrInvalido)
+		return domain.Usuario{}, "", fmt.Errorf("%w: la contraseña actual no es correcta", domain.ErrInvalido)
 	}
 	if nueva == actual {
-		return fmt.Errorf("%w: la contraseña nueva debe ser distinta de la actual", domain.ErrInvalido)
+		return domain.Usuario{}, "", fmt.Errorf("%w: la contraseña nueva debe ser distinta de la actual", domain.ErrInvalido)
 	}
 	hash, err := hashPassword(nueva)
 	if err != nil {
-		return err
+		return domain.Usuario{}, "", err
 	}
+	return usuario, hash, nil
+}
+
+// HashNuevaPassword valida el largo mínimo y devuelve el hash (recuperación).
+func HashNuevaPassword(nueva string) (string, error) {
+	return hashPassword(nueva)
+}
+
+// EstablecerPasswordHash aplica un hash ya validado y lo registra en la auditoría.
+func (s *Usuarios) EstablecerPasswordHash(ctx context.Context, empresaID, usuarioID, hash string) error {
 	actualizado, err := s.repo.Modificar(ctx, empresaID, usuarioID, func(actual domain.Usuario, _ int) (domain.Usuario, error) {
 		actual.PasswordHash = hash
 		return actual, nil

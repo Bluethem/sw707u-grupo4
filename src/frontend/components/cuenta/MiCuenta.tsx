@@ -154,6 +154,8 @@ function DatosPerfil({ me, onNombre }: { me: MeResponse; onNombre: (u: UsuarioIt
   );
 }
 
+type Verificacion = { verificacion_id: string; email: string; expira_en: string };
+
 function CambiarPassword() {
   const [actual, setActual] = useState("");
   const [nueva, setNueva] = useState("");
@@ -161,6 +163,8 @@ function CambiarPassword() {
   const [mostrar, setMostrar] = useState(false);
   const [aviso, setAviso] = useState<Aviso>(null);
   const [guardando, setGuardando] = useState(false);
+  const [verificacion, setVerificacion] = useState<Verificacion | null>(null);
+  const [codigo, setCodigo] = useState("");
 
   const errorNueva =
     nueva && nueva.length < PASSWORD_MIN
@@ -171,26 +175,54 @@ function CambiarPassword() {
   const errorConfirmacion = confirmacion && confirmacion !== nueva ? "No coincide con la nueva contraseña." : undefined;
   const listo = actual && nueva && confirmacion && !errorNueva && !errorConfirmacion;
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!listo) return;
+  /** Paso 1: valida la contraseña actual y la nueva y envía el código al correo. */
+  async function pedirCodigo() {
     setGuardando(true);
     setAviso(null);
     try {
-      const res = await apiFetch<{ sesiones_cerradas: number }>("/api/v1/auth/password", {
+      const v = await apiFetch<Verificacion>("/api/v1/auth/password", {
         method: "POST",
         body: { password_actual: actual, password_nueva: nueva },
+      });
+      setVerificacion(v);
+      setCodigo("");
+      setAviso({ tipo: "ok", texto: `Te enviamos un código de 6 dígitos a ${v.email}. Vence en 15 minutos.` });
+    } catch (err) {
+      setAviso({ tipo: "error", texto: mensaje(err) });
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!listo) return;
+    await pedirCodigo();
+  }
+
+  /** Paso 2: confirma el código; recién aquí cambia la contraseña. */
+  async function confirmar(e: FormEvent) {
+    e.preventDefault();
+    if (!verificacion || codigo.length !== 6) return;
+    setGuardando(true);
+    setAviso(null);
+    try {
+      const res = await apiFetch<{ sesiones_cerradas: number }>("/api/v1/auth/password/confirmar", {
+        method: "POST",
+        body: { verificacion_id: verificacion.verificacion_id, codigo },
       });
       setActual("");
       setNueva("");
       setConfirmacion("");
+      setCodigo("");
+      setVerificacion(null);
       const n = res.sesiones_cerradas;
       setAviso({
         tipo: "ok",
         texto:
-          n > 0
+          (n > 0
             ? `Contraseña actualizada. Se cerró la sesión en ${n} ${n === 1 ? "otro equipo" : "otros equipos"}.`
-            : "Contraseña actualizada.",
+            : "Contraseña actualizada.") + " Te enviamos un aviso a tu correo.",
       });
     } catch (err) {
       setAviso({ tipo: "error", texto: mensaje(err) });
@@ -199,48 +231,86 @@ function CambiarPassword() {
     }
   }
 
+  function cancelar() {
+    setVerificacion(null);
+    setCodigo("");
+    setAviso(null);
+  }
+
   const tipo = mostrar ? "text" : "password";
   return (
     <Card>
       <h2 style={seccionStyle}>Cambiar contraseña</h2>
-      <form onSubmit={onSubmit} style={formStyle}>
-        <Input
-          label="Contraseña actual"
-          type={tipo}
-          autoComplete="current-password"
-          value={actual}
-          onChange={(e) => setActual(e.target.value)}
-        />
-        <Input
-          label="Nueva contraseña"
-          type={tipo}
-          autoComplete="new-password"
-          value={nueva}
-          error={errorNueva}
-          onChange={(e) => setNueva(e.target.value)}
-        />
-        <Input
-          label="Repite la nueva contraseña"
-          type={tipo}
-          autoComplete="new-password"
-          value={confirmacion}
-          error={errorConfirmacion}
-          onChange={(e) => setConfirmacion(e.target.value)}
-        />
-        <label style={{ display: "flex", alignItems: "center", gap: "var(--spacing-8)", fontSize: "var(--text-body)" }}>
-          <input type="checkbox" checked={mostrar} onChange={(e) => setMostrar(e.target.checked)} />
-          Mostrar contraseñas
-        </label>
-        <p style={ayudaStyle}>
-          Al cambiarla se cierran tus sesiones abiertas en otros equipos; esta sigue activa.
-        </p>
-        <AvisoLinea aviso={aviso} />
-        <div>
-          <Button type="submit" disabled={!listo || guardando}>
-            {guardando ? "Cambiando…" : "Cambiar contraseña"}
-          </Button>
-        </div>
-      </form>
+      {verificacion ? (
+        <form onSubmit={confirmar} style={formStyle}>
+          <p style={{ margin: 0, fontSize: "var(--text-body)" }}>
+            Para confirmar que eres tú, escribe el código que enviamos a <strong>{verificacion.email}</strong>.
+          </p>
+          <Input
+            label="Código de verificación"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={codigo}
+            onChange={(e) => setCodigo(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          />
+          <p style={ayudaStyle}>
+            ¿No llegó? Revisa la carpeta de spam o pide otro código; el anterior deja de valer.
+          </p>
+          <AvisoLinea aviso={aviso} />
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--spacing-8)" }}>
+            <Button type="submit" disabled={codigo.length !== 6 || guardando}>
+              {guardando ? "Confirmando…" : "Confirmar cambio"}
+            </Button>
+            <Button type="button" variant="ghost" disabled={guardando} onClick={() => void pedirCodigo()}>
+              Enviar otro código
+            </Button>
+            <Button type="button" variant="ghost" disabled={guardando} onClick={cancelar}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <form onSubmit={onSubmit} style={formStyle}>
+          <Input
+            label="Contraseña actual"
+            type={tipo}
+            autoComplete="current-password"
+            value={actual}
+            onChange={(e) => setActual(e.target.value)}
+          />
+          <Input
+            label="Nueva contraseña"
+            type={tipo}
+            autoComplete="new-password"
+            value={nueva}
+            error={errorNueva}
+            onChange={(e) => setNueva(e.target.value)}
+          />
+          <Input
+            label="Repite la nueva contraseña"
+            type={tipo}
+            autoComplete="new-password"
+            value={confirmacion}
+            error={errorConfirmacion}
+            onChange={(e) => setConfirmacion(e.target.value)}
+          />
+          <label style={{ display: "flex", alignItems: "center", gap: "var(--spacing-8)", fontSize: "var(--text-body)" }}>
+            <input type="checkbox" checked={mostrar} onChange={(e) => setMostrar(e.target.checked)} />
+            Mostrar contraseñas
+          </label>
+          <p style={ayudaStyle}>
+            Te enviaremos un código a tu correo para confirmar el cambio. Al cambiarla se cierran tus sesiones abiertas
+            en otros equipos; esta sigue activa.
+          </p>
+          <AvisoLinea aviso={aviso} />
+          <div>
+            <Button type="submit" disabled={!listo || guardando}>
+              {guardando ? "Enviando código…" : "Continuar"}
+            </Button>
+          </div>
+        </form>
+      )}
     </Card>
   );
 }

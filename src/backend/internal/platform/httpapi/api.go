@@ -59,6 +59,8 @@ type Dependencies struct {
 	Tributario *postgres.TributarioRepository
 	// Tareas: pendientes de mantenimiento del inicio.
 	Tareas *postgres.TareasRepository
+	// PasswordVerificaciones guarda los códigos y enlaces de contraseña.
+	PasswordVerificaciones *postgres.PasswordVerificacionRepository
 	// DatosPersonales atiende los derechos ARCO de los clientes (Ley 29733).
 	DatosPersonales DatosPersonalesStore
 	Credenciales    *factapp.CredencialesSunat
@@ -106,6 +108,7 @@ type API struct {
 	padronCarga         *postgres.PadronCarga
 	tributario          *postgres.TributarioRepository
 	tareas              *postgres.TareasRepository
+	passwordVerif       *postgres.PasswordVerificacionRepository
 	credenciales        *factapp.CredencialesSunat
 	apiKeys             APIKeysStore
 	solicitudes         *plataformaapp.Service
@@ -139,6 +142,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		padronCarga:         deps.PadronCarga,
 		tributario:          deps.Tributario,
 		tareas:              deps.Tareas,
+		passwordVerif:       deps.PasswordVerificaciones,
 		apiKeys:             deps.APIKeys,
 		solicitudes:         deps.Solicitudes,
 		solicitudesUsuario:  deps.SolicitudesUsuario,
@@ -157,6 +161,12 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", api.health)
 	mux.Handle("POST /api/v1/auth/login", api.limitByIP("login", api.loginRateLimitPerMin, http.HandlerFunc(api.login)))
+	mux.Handle("POST /api/v1/publico/password/olvide",
+		api.limitByIP("password", api.loginRateLimitPerMin, http.HandlerFunc(api.olvidePassword)))
+	mux.Handle("GET /api/v1/publico/password/restablecer/{token}",
+		api.limitByIP("password", api.loginRateLimitPerMin, http.HandlerFunc(api.consultarRestablecerPassword)))
+	mux.Handle("POST /api/v1/publico/password/restablecer",
+		api.limitByIP("password", api.loginRateLimitPerMin, http.HandlerFunc(api.restablecerPassword)))
 	mux.Handle("POST /api/v1/publico/consulta", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.consultaPublica)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/pdf", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarPDFPublico)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/xml", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarXMLPublico)))
@@ -215,6 +225,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/auth/me/perfil", sinLimite(todos...)(api.obtenerPerfil))
 	mux.Handle("PUT /api/v1/auth/me/perfil", session(todos...)(api.guardarPerfil))
 	mux.Handle("POST /api/v1/auth/password", session(todos...)(api.cambiarPassword))
+	mux.Handle("POST /api/v1/auth/password/confirmar", session(todos...)(api.confirmarCambioPassword))
 	mux.Handle("GET /api/openapi.json", session(docs...)(api.openapi))
 
 	mux.Handle("POST /api/v1/comprobantes",

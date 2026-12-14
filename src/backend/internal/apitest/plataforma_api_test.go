@@ -202,9 +202,7 @@ func TestAPI_Plataforma_SolicitudAprobadaCreaTenant(t *testing.T) {
 		t.Fatalf("perfil=%+v", perfil)
 	}
 
-	res = h.request(t, http.MethodPost, "/api/v1/auth/password", superToken, map[string]any{
-		"password_actual": platform.Password, "password_nueva": "Nueva123!",
-	})
+	res = h.cambiarPasswordConCodigo(t, superToken, platform.Email, platform.Password, "Nueva123!")
 	requireStatus(t, res, http.StatusOK)
 	if _, status := h.login(t, platform.Email, platform.Password); status != http.StatusUnauthorized {
 		t.Fatalf("login con password vieja=%d want 401", status)
