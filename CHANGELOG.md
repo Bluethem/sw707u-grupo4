@@ -38,6 +38,7 @@ y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de 
 
 ### Security
 
+- **Go 1.26.11 → 1.26.12** y dependencias con CVE nuevos: `x/net` 0.63.0 → 0.64.0, `goxmldsig` 1.6.0 → 1.6.1, `etree` 1.6.0 → 1.7.1 y `x/crypto` 0.59.0 → 0.60.0. `govulncheck` vuelve a 0 vulnerabilidades alcanzables.
 - **Go 1.22 → 1.26** (`go.mod`: `go 1.26.0`, `toolchain go1.26.11`; workflows con `go-version: "1.26"` y `Dockerfile` con `golang:1.26-alpine`). Corrige los CVE de la biblioteca estándar (`net/http`, `crypto/tls`, `crypto/x509`, `encoding/xml`, `net/url`, `encoding/asn1`, `net/textproto`).
 - Dependencias actualizadas: `goxmldsig` 1.4.0 → 1.6.0, `pgx/v5` 5.7.0 → 5.13.0 (inyección SQL GO-2026-5004), `excelize/v2` 2.8.1 → 2.11.1, `x/net` 0.21.0 → 0.63.0, `x/text` 0.14.0 → 0.44.0, `x/crypto` 0.19.0 → 0.59.0.
 - `govulncheck` pasa de 17 vulnerabilidades alcanzables a 0, y su job en `quality-gates.yml` ahora bloquea el merge (se quitó `continue-on-error`).
