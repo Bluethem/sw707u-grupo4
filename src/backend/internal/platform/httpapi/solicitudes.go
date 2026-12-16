@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/notificaciones"
 	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
@@ -16,27 +18,88 @@ func (a *API) crearSolicitudAcceso(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		RUC         string `json:"ruc"`
-		RazonSocial string `json:"razon_social"`
-		AdminNombre string `json:"admin_nombre"`
-		AdminEmail  string `json:"admin_email"`
+		RUC              string `json:"ruc"`
+		RazonSocial      string `json:"razon_social"`
+		AdminNombre      string `json:"admin_nombre"`
+		AdminEmail       string `json:"admin_email"`
+		AceptaPrivacidad bool   `json:"acepta_privacidad"`
+		Regimen          string `json:"regimen"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	solicitud, err := a.solicitudes.Crear(r.Context(), plataformadomain.NuevaSolicitud{
+	solicitud, token, err := a.solicitudes.Crear(r.Context(), plataformadomain.NuevaSolicitud{
 		RUC: input.RUC, RazonSocial: input.RazonSocial,
 		AdminNombre: input.AdminNombre, AdminEmail: input.AdminEmail,
+		AceptaPrivacidad: input.AceptaPrivacidad, Regimen: input.Regimen,
 	})
+	var sinNegocio *plataformadomain.ErrRUCSinNegocio
+	if errors.As(err, &sinNegocio) {
+		// La interfaz muestra cómo habilitar el RUC para facturar.
+		v := sinNegocio.Verificacion
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"error": err.Error(), "codigo": "ruc_sin_negocio",
+			"ruc": map[string]any{
+				"razon_social": v.RazonSocial, "estado": v.Estado, "condicion": v.Condicion,
+				"tipo_contribuyente": v.TipoContribuyente, "fuente": v.Fuente,
+			},
+		})
+		return
+	}
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	a.enviarVerificacionSolicitud(r.Context(), solicitud, token)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"id": solicitud.ID, "estado": solicitud.Estado,
+		"mensaje": "Te enviamos un correo a " + solicitud.AdminEmail +
+			". Confirma tu dirección con el enlace para que revisemos la solicitud.",
+	})
+}
+
+// verificarCorreoSolicitud confirma el correo del solicitante; recién entonces
+// la solicitud se notifica a los superadmins.
+func (a *API) verificarCorreoSolicitud(w http.ResponseWriter, r *http.Request) {
+	if a.solicitudes == nil {
+		writeError(w, http.StatusInternalServerError, "error interno")
+		return
+	}
+	var input struct {
+		Token string `json:"token"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	solicitud, err := a.solicitudes.VerificarCorreo(r.Context(), input.Token)
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
 	a.notificarNuevaSolicitud(r.Context(), solicitud)
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"id": solicitud.ID, "estado": solicitud.Estado,
-		"mensaje": "Solicitud recibida. Revisaremos los datos y te contactaremos.",
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": solicitud.ID, "razon_social": solicitud.RazonSocial,
+		"mensaje": "Correo confirmado. Revisaremos la solicitud y te avisaremos por este medio.",
 	})
+}
+
+func (a *API) enviarVerificacionSolicitud(ctx context.Context, solicitud plataformadomain.Solicitud, token string) {
+	vigencia := solicitud.TokenExpira.Sub(solicitud.CreadoEn)
+	if vigencia <= 0 {
+		vigencia = 48 * time.Hour
+	}
+	if a.notificaciones == nil {
+		// Sin correo configurado (desarrollo): el enlace queda en el log de la API.
+		log.Printf("solicitud %s: correo deshabilitado; enlace de verificación para %s: %s",
+			solicitud.ID, solicitud.AdminEmail, notificaciones.URLVerificacion(a.frontendURL, token))
+		return
+	}
+	if err := a.notificaciones.EnviarVerificacionSolicitud(ctx, notificaciones.SolicitudNotificacion{
+		ID: solicitud.ID, RazonSocial: solicitud.RazonSocial, RUC: solicitud.RUC,
+		AdminNombre: solicitud.AdminNombre, AdminEmail: solicitud.AdminEmail,
+	}, token, vigencia); err != nil {
+		log.Printf("verificacion solicitud %s: %v", solicitud.ID, err)
+	}
 }
 
 func (a *API) listarSolicitudesAcceso(w http.ResponseWriter, r *http.Request) {

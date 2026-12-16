@@ -119,6 +119,29 @@ func (d *Documentos) regenerarXML(ctx context.Context, c *domain.Comprobante) ([
 	return firmado, nil
 }
 
+// FirmarConEmisor genera un documento con los datos del emisor (RUC y razón
+// social de la empresa) y lo firma con el certificado de esa empresa. Lo usan
+// el resumen diario y la comunicación de baja.
+func (d *Documentos) FirmarConEmisor(
+	ctx context.Context,
+	empresaID string,
+	generar func(ruc, razon string) ([]byte, error),
+) ([]byte, error) {
+	firmador, err := d.firma(ctx, empresaID)
+	if err != nil {
+		return nil, err
+	}
+	if firmador == nil {
+		return nil, fmt.Errorf("firma no configurada")
+	}
+	ruc, razon := d.emisor(ctx, empresaID)
+	xmlData, err := generar(ruc, razon)
+	if err != nil {
+		return nil, err
+	}
+	return firmador.FirmarXML(ctx, xmlData)
+}
+
 func (d *Documentos) regenerarPDF(ctx context.Context, c *domain.Comprobante) ([]byte, error) {
 	if d.Pdf == nil {
 		return nil, fmt.Errorf("pdf no disponible")

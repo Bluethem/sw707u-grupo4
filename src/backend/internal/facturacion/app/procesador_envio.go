@@ -7,6 +7,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/ubl"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/domain"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 )
@@ -17,17 +18,25 @@ type ProcesadorEnvio struct {
 	Outbox       ports.OutboxConsumer
 	Comprobantes ports.ComprobanteEnvioStore
 	Resumenes    ports.ResumenStore
-	Storage      ports.StoragePort
-	Sunat        ports.SunatGateway
-	SunatFor     ports.SunatGatewayResolver
+	// Bajas guarda las comunicaciones de baja (RA) de facturas.
+	Bajas    ports.BajaStore
+	Storage  ports.StoragePort
+	Sunat    ports.SunatGateway
+	SunatFor ports.SunatGatewayResolver
 	// Documentos (opcional) regenera y firma el XML desde la base de datos
 	// cuando no está en el storage. Sin él, un XML faltante falla el trabajo.
 	Documentos  *Documentos
 	Webhooks    ports.WebhookPublisher
+	// Stock (opcional) repone lo vendido cuando SUNAT acepta una anulación o
+	// una nota de crédito.
+	Stock       ports.StockReposicion
 	BatchSize   int
 	MaxIntentos int
 	BackoffBase time.Duration
-	Now         func() time.Time
+	// EsperaTicket es cuánto esperar entre consultas getStatus de un ticket
+	// de resumen o baja (por defecto 10 s).
+	EsperaTicket time.Duration
+	Now          func() time.Time
 }
 
 func CalcularBackoff(intentos int, base time.Duration) time.Duration {
@@ -111,12 +120,16 @@ func (p *ProcesadorEnvio) procesarEnvioComprobante(ctx context.Context, job port
 		return p.reintentarOFallar(ctx, job, err.Error())
 	}
 
+	p.guardarRespuesta(ctx, c.ID, res.Codigo, res.Mensaje)
 	if res.Aceptado {
 		if len(res.CDR) > 0 && p.Storage != nil {
 			_ = p.Storage.Guardar(ctx, c.ID+".cdr", res.CDR)
 		}
 		if err := p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoAceptado); err != nil {
 			return err
+		}
+		if c.Tipo == domain.TipoNotaCredito && c.Referencia != nil && domain.MotivoNCReponeStock(c.Referencia.Motivo) {
+			p.reponerStock(ctx, c.ID, fmt.Sprintf("Nota de crédito %s-%d", c.Serie, c.Numero))
 		}
 		p.emitirWebhook(ctx, c.EmpresaID, c.ID, ports.WebhookComprobanteAceptado)
 		return p.Outbox.Complete(ctx, job.ID)
@@ -129,6 +142,9 @@ func (p *ProcesadorEnvio) procesarEnvioComprobante(ctx context.Context, job port
 	return p.Outbox.Complete(ctx, job.ID)
 }
 
+// procesarResumenDiario envía el resumen diario de boletas (RC) y luego
+// consulta su ticket. El mismo trabajo vuelve a la cola entre consultas sin
+// gastar intentos: SUNAT procesa los resúmenes de forma asíncrona.
 func (p *ProcesadorEnvio) procesarResumenDiario(ctx context.Context, job ports.OutboxJob) error {
 	if p.Resumenes == nil {
 		return p.Outbox.Fail(ctx, job.ID, "resumen store no configurado")
@@ -137,57 +153,106 @@ func (p *ProcesadorEnvio) procesarResumenDiario(ctx context.Context, job ports.O
 	if resumenID == "" {
 		return p.Outbox.Fail(ctx, job.ID, "referencia_id resumen vacio")
 	}
-	_, items, err := p.Resumenes.GetWorkerData(ctx, resumenID)
+	r, items, err := p.Resumenes.GetWorkerData(ctx, resumenID)
+	if err != nil {
+		return p.Outbox.Fail(ctx, job.ID, err.Error())
+	}
+	if r.Estado == domain.ResumenAceptado || r.Estado == domain.ResumenRechazado {
+		return p.Outbox.Complete(ctx, job.ID)
+	}
+	gw, err := p.gateway(ctx, r.EmpresaID)
 	if err != nil {
 		return p.Outbox.Fail(ctx, job.ID, err.Error())
 	}
 
-	if err := p.Resumenes.UpdateEstado(ctx, resumenID, domain.ResumenEnviado, ""); err != nil {
-		return err
+	if r.Ticket == "" {
+		xml, err := p.xmlResumen(ctx, r, items)
+		if err != nil {
+			return p.Outbox.Fail(ctx, job.ID, fmt.Sprintf("resumen %s: %v", resumenID, err))
+		}
+		ticket, err := gw.EnviarResumen(ctx, xml)
+		if err != nil {
+			return p.errorEnvioTicket(ctx, job, err, func(codigo, mensaje string) error {
+				if err := p.Resumenes.UpdateEstado(ctx, resumenID, domain.ResumenRechazado, ""); err != nil {
+					return err
+				}
+				return p.Resumenes.GuardarRespuesta(ctx, resumenID, codigo, mensaje)
+			})
+		}
+		if p.Storage != nil {
+			_ = p.Storage.Guardar(ctx, "resumen-"+resumenID+".xml", xml)
+		}
+		if err := p.Resumenes.UpdateEstado(ctx, resumenID, domain.ResumenEnviado, ticket); err != nil {
+			return err
+		}
+		return p.esperarTicket(ctx, job, "ticket "+ticket+" en proceso")
 	}
 
-	payload := []byte(fmt.Sprintf(`{"resumen_id":%q}`, resumenID))
-	gw, err := p.gatewayDefault()
+	res, err := gw.ConsultarTicket(ctx, r.Ticket)
 	if err != nil {
-		return p.Outbox.Fail(ctx, job.ID, err.Error())
-	}
-	res, err := gw.EnviarResumen(ctx, resumenID, payload)
-	if err != nil {
-		_ = p.Resumenes.UpdateEstado(ctx, resumenID, domain.ResumenPendiente, "")
 		return p.reintentarOFallar(ctx, job, err.Error())
 	}
-
-	if res.Aceptado {
-		if err := p.Resumenes.UpdateEstado(ctx, resumenID, domain.ResumenAceptado, res.Codigo); err != nil {
+	switch res.Estado {
+	case ports.TicketEnProceso:
+		return p.esperarTicket(ctx, job, "ticket "+r.Ticket+" en proceso")
+	case ports.TicketAceptado:
+		if len(res.CDR) > 0 && p.Storage != nil {
+			_ = p.Storage.Guardar(ctx, "resumen-"+resumenID+".cdr", res.CDR)
+		}
+		if err := p.Resumenes.UpdateEstado(ctx, resumenID, domain.ResumenAceptado, r.Ticket); err != nil {
+			return err
+		}
+		if err := p.Resumenes.GuardarRespuesta(ctx, resumenID, res.Codigo, res.Mensaje); err != nil {
 			return err
 		}
 		for _, item := range items {
-			var nuevo domain.EstadoComprobante
+			nuevo, evento := domain.EstadoAceptado, ports.WebhookComprobanteAceptado
 			if item.Anulado {
-				nuevo = domain.EstadoAnulada
-			} else {
-				nuevo = domain.EstadoAceptado
+				nuevo, evento = domain.EstadoAnulada, ports.WebhookComprobanteAnulado
 			}
 			if err := p.Comprobantes.UpdateEstado(ctx, item.ComprobanteID, nuevo); err != nil {
 				return err
 			}
-			evento := ports.WebhookComprobanteAceptado
 			if item.Anulado {
-				evento = ports.WebhookComprobanteAnulado
+				p.reponerStock(ctx, item.ComprobanteID, "Anulación de boleta (resumen "+ubl.IDResumen("RC", r.Generado, r.Correlativo)+")")
 			}
-			if comp, err := p.Comprobantes.GetByComprobanteID(ctx, item.ComprobanteID); err == nil && comp != nil {
-				p.emitirWebhook(ctx, comp.EmpresaID, comp.ID, evento)
-			}
+			p.emitirWebhook(ctx, r.EmpresaID, item.ComprobanteID, evento)
 		}
 		return p.Outbox.Complete(ctx, job.ID)
+	default:
+		if err := p.Resumenes.UpdateEstado(ctx, resumenID, domain.ResumenRechazado, r.Ticket); err != nil {
+			return err
+		}
+		if err := p.Resumenes.GuardarRespuesta(ctx, resumenID, res.Codigo, res.Mensaje); err != nil {
+			return err
+		}
+		return p.Outbox.CompleteWithError(ctx, job.ID, fmt.Sprintf("%s: %s", res.Codigo, res.Mensaje))
 	}
-
-	if err := p.Resumenes.UpdateEstado(ctx, resumenID, domain.ResumenRechazado, res.Codigo); err != nil {
-		return err
-	}
-	return p.Outbox.CompleteWithError(ctx, job.ID, res.Mensaje)
 }
 
+func (p *ProcesadorEnvio) xmlResumen(ctx context.Context, r *domain.ResumenDiario, items []ports.ResumenWorkerItem) ([]byte, error) {
+	if p.Documentos == nil {
+		return nil, fmt.Errorf("documentos no configurado (firma del resumen)")
+	}
+	lineas := make([]ubl.LineaResumen, 0, len(items))
+	for _, item := range items {
+		c, err := p.Comprobantes.GetByComprobanteID(ctx, item.ComprobanteID)
+		if err != nil {
+			return nil, err
+		}
+		if c == nil {
+			return nil, fmt.Errorf("boleta %s no encontrada", item.ComprobanteID)
+		}
+		lineas = append(lineas, ubl.LineaResumen{Comprobante: c, Anular: item.Anulado})
+	}
+	id := ubl.IDResumen("RC", r.Generado, r.Correlativo)
+	return p.Documentos.FirmarConEmisor(ctx, r.EmpresaID, func(ruc, razon string) ([]byte, error) {
+		return ubl.GenerarResumen(id, r.Fecha, r.Generado, ruc, razon, lineas)
+	})
+}
+
+// procesarBajaFactura envía la comunicación de baja (RA) de una factura
+// aceptada y consulta su ticket hasta que SUNAT la acepte o rechace.
 func (p *ProcesadorEnvio) procesarBajaFactura(ctx context.Context, job ports.OutboxJob) error {
 	c, err := p.Comprobantes.GetByComprobanteID(ctx, job.ComprobanteID)
 	if err != nil {
@@ -196,28 +261,112 @@ func (p *ProcesadorEnvio) procesarBajaFactura(ctx context.Context, job ports.Out
 	if c == nil {
 		return p.Outbox.Fail(ctx, job.ID, "comprobante no encontrado")
 	}
-
+	if c.Estado != domain.EstadoPendienteBaja {
+		// Ya resuelta (o revertida) por un procesamiento anterior.
+		return p.Outbox.Complete(ctx, job.ID)
+	}
+	if p.Bajas == nil || p.Documentos == nil {
+		return p.Outbox.Fail(ctx, job.ID, "bajas no configuradas en el worker")
+	}
 	gw, err := p.gateway(ctx, c.EmpresaID)
 	if err != nil {
 		return p.Outbox.Fail(ctx, job.ID, err.Error())
 	}
-	res, err := gw.EnviarBaja(ctx, c.ID, c.BajaMotivo)
+	b, err := p.Bajas.Vigente(ctx, c.EmpresaID, c.ID, ubl.FechaPeru(p.now()))
 	if err != nil {
 		return p.reintentarOFallar(ctx, job, err.Error())
 	}
 
-	if res.Aceptado {
+	rechazar := func(codigo, mensaje string) error {
+		b.Estado, b.SunatCodigo, b.SunatMensaje = domain.ResumenRechazado, codigo, mensaje
+		if err := p.Bajas.Actualizar(ctx, b); err != nil {
+			return err
+		}
+		// La factura sigue vigente en SUNAT: vuelve a ACEPTADO.
+		return p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoAceptado)
+	}
+
+	if b.Ticket == "" {
+		id := ubl.IDResumen("RA", b.Generado, b.Correlativo)
+		xml, err := p.Documentos.FirmarConEmisor(ctx, c.EmpresaID, func(ruc, razon string) ([]byte, error) {
+			return ubl.GenerarBaja(id, ubl.FechaPeru(c.CreadoEn), b.Generado, ruc, razon,
+				[]ubl.LineaBaja{{Serie: c.Serie, Numero: c.Numero, Motivo: c.BajaMotivo}})
+		})
+		if err != nil {
+			return p.Outbox.Fail(ctx, job.ID, fmt.Sprintf("baja %s-%d: %v", c.Serie, c.Numero, err))
+		}
+		ticket, err := gw.EnviarResumen(ctx, xml)
+		if err != nil {
+			return p.errorEnvioTicket(ctx, job, err, rechazar)
+		}
+		if p.Storage != nil {
+			_ = p.Storage.Guardar(ctx, c.ID+".baja.xml", xml)
+		}
+		b.Ticket, b.Estado = ticket, domain.ResumenEnviado
+		if err := p.Bajas.Actualizar(ctx, b); err != nil {
+			return err
+		}
+		return p.esperarTicket(ctx, job, "ticket "+ticket+" en proceso")
+	}
+
+	res, err := gw.ConsultarTicket(ctx, b.Ticket)
+	if err != nil {
+		return p.reintentarOFallar(ctx, job, err.Error())
+	}
+	switch res.Estado {
+	case ports.TicketEnProceso:
+		return p.esperarTicket(ctx, job, "ticket "+b.Ticket+" en proceso")
+	case ports.TicketAceptado:
+		if len(res.CDR) > 0 && p.Storage != nil {
+			_ = p.Storage.Guardar(ctx, c.ID+".baja.cdr", res.CDR)
+		}
+		b.Estado, b.SunatCodigo, b.SunatMensaje = domain.ResumenAceptado, res.Codigo, res.Mensaje
+		if err := p.Bajas.Actualizar(ctx, b); err != nil {
+			return err
+		}
 		if err := p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoAnulada); err != nil {
 			return err
 		}
+		p.reponerStock(ctx, c.ID, fmt.Sprintf("Anulación de %s-%d", c.Serie, c.Numero))
 		p.emitirWebhook(ctx, c.EmpresaID, c.ID, ports.WebhookComprobanteAnulado)
 		return p.Outbox.Complete(ctx, job.ID)
+	default:
+		if err := rechazar(res.Codigo, res.Mensaje); err != nil {
+			return err
+		}
+		return p.Outbox.CompleteWithError(ctx, job.ID, fmt.Sprintf("%s: %s", res.Codigo, res.Mensaje))
 	}
+}
 
-	if err := p.Comprobantes.UpdateEstado(ctx, c.ID, domain.EstadoAceptado); err != nil {
-		return err
+// errorEnvioTicket decide qué hacer cuando sendSummary falla: límite de
+// ritmo local -> reprogramar; rechazo de SUNAT -> registrar y cerrar; otro
+// error (red, 5xx) -> reintentar con backoff.
+func (p *ProcesadorEnvio) errorEnvioTicket(ctx context.Context, job ports.OutboxJob, err error, rechazar func(codigo, mensaje string) error) error {
+	if errors.Is(err, ports.ErrGatewayOcupado) {
+		return p.reprogramar(ctx, job, err)
 	}
-	return p.Outbox.CompleteWithError(ctx, job.ID, res.Mensaje)
+	if errors.Is(err, ports.ErrSunatRechazoEnvio) {
+		codigo, mensaje := "SOAP_FAULT", err.Error()
+		var detalle interface{ Detalle() (string, string) }
+		if errors.As(err, &detalle) {
+			codigo, mensaje = detalle.Detalle()
+		}
+		if rerr := rechazar(codigo, mensaje); rerr != nil {
+			return rerr
+		}
+		return p.Outbox.CompleteWithError(ctx, job.ID, err.Error())
+	}
+	return p.reintentarOFallar(ctx, job, err.Error())
+}
+
+// esperarTicket vuelve a encolar el trabajo para consultar el ticket más
+// tarde, sin contar un intento (SUNAT no falló, solo no terminó).
+func (p *ProcesadorEnvio) esperarTicket(ctx context.Context, job ports.OutboxJob, nota string) error {
+	espera := p.EsperaTicket
+	if espera <= 0 {
+		espera = 10 * time.Second
+	}
+	return p.Outbox.Retry(ctx, job.ID, job.Intentos, p.now().Add(espera), nota)
 }
 
 // ErrXMLNoDisponible indica que no hay XML firmado para enviar a SUNAT.
@@ -282,6 +431,30 @@ func (p *ProcesadorEnvio) now() time.Time {
 		return p.Now()
 	}
 	return time.Now()
+}
+
+// reponerStock devuelve al almacén lo del comprobante. Es idempotente; si
+// falla queda en el log y el administrador puede ajustar el stock a mano.
+func (p *ProcesadorEnvio) reponerStock(ctx context.Context, comprobanteID, motivo string) {
+	if p.Stock == nil {
+		return
+	}
+	if err := p.Stock.Reponer(ctx, comprobanteID, motivo); err != nil {
+		log.Printf("worker: reponer stock de %s: %v", comprobanteID, err)
+	}
+}
+
+// guardarRespuesta guarda código y mensaje de SUNAT si el store lo permite.
+func (p *ProcesadorEnvio) guardarRespuesta(ctx context.Context, comprobanteID, codigo, mensaje string) {
+	g, ok := p.Comprobantes.(interface {
+		GuardarRespuestaSunat(ctx context.Context, id, codigo, mensaje string) error
+	})
+	if !ok || (codigo == "" && mensaje == "") {
+		return
+	}
+	if err := g.GuardarRespuestaSunat(ctx, comprobanteID, codigo, mensaje); err != nil {
+		log.Printf("worker: guardar respuesta sunat de %s: %v", comprobanteID, err)
+	}
 }
 
 func (p *ProcesadorEnvio) emitirWebhook(ctx context.Context, empresaID, comprobanteID, evento string) {

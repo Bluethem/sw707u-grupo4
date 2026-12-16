@@ -9,6 +9,20 @@ y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de 
 
 ### Added
 
+- **SUNAT real (beta probada): resumen diario y comunicación de baja** con `sendSummary` y consulta del ticket con `getStatus` (`98` en proceso, `0` aceptado, `99` rechazado). Migración `000021`. Factura, boleta en resumen, baja y nota de crédito aceptadas por `e-beta.sunat.gob.pe`.
+- **Notas de crédito electrónicas** (series `FC01`/`BC01`, Catálogo 09 motivos `01`, `06` y `07`), totales o por ítem sin superar lo vendido. El stock vuelve al producto cuando SUNAT acepta la nota, la baja o el resumen con una boleta anulada. Cada comprobante guarda el código y el mensaje del CDR. Migración `000030`.
+- **Alta verificada de empresas:** confirmación de correo (`/verificar-correo`), verificación del RUC con el padrón reducido de SUNAT (`go run ./cmd/padron-ruc -descargar`, o desde la web) y política de privacidad aceptada (`/privacidad`). Migración `000022`.
+- **Consulta RUC/DNI con proveedores externos** (ApiPeruDev, Factiliza, Zodipe y Demo): prioridad, token cifrado, límite diario y cupo mensual en BD, contadores por día y origen, cupo informado por el proveedor, y los errores no cuentan como consumo. Panel en *Plataforma* y en *Configuración > Consulta RUC (APIs)*. Migraciones `000023`–`000025` y `000028`.
+- **Búsqueda del DNI/RUC del cliente** en Caja y Clientes (clientes propios → padrón → APIs), con aviso si el RUC está de baja o no habido.
+- **Ley 29733:** exportar datos y anonimizar clientes (solo admin, auditado).
+- **Catálogos SUNAT 03 y 07 administrables por el superadmin**, parámetros de plataforma y límite de cajeros por empresa aplicado en BD. Migración `000026`.
+- **Régimen tributario por empresa** (bloqueo de facturas en Nuevo RUS), regímenes, tasas y cronograma de vencimientos, **periodos tributarios** con exportación del registro de ventas y lista de tareas en el dashboard. Migración `000029`.
+- **Menú lateral fijo con secciones desplegables** y página **Mi perfil** (foto y preferencias). Migración `000027`.
+- **Verificación por correo de la contraseña:** código de 6 dígitos para cambiarla, "¿Olvidaste tu contraseña?" con enlace de un solo uso y aviso tras el cambio. Migración `000031`.
+- **Catálogo de solo lectura para el cajero** (`/catalogo`) y **logo de la empresa** (lo sube el admin; se ve en la barra superior). Migración `000032`.
+- El seed crea el superadmin de demo `superadmin@flowfacture.local` y solo activa el proveedor RUC Demo si no hay APIs reales activas.
+- Resumen de todo lo anterior en [`Cambios.md`](Cambios.md).
+
 - **Pantalla `/admin/usuarios`** (solo administrador, enlace "Usuarios" en el menú): lista con búsqueda, filtro por rol e inactivos; crear usuario con contraseña temporal generada; editar nombre, correo y rol; restablecer contraseña; desactivar (con confirmación) y reactivar. La fila propia aparece marcada "(tú)" y no permite desactivarse ni cambiarse el rol.
 - **Bitácora de auditoría** (migración `000009`, tabla `auditoria`) y pantalla `/admin/auditoria`. Registra:
   - inicios de sesión, también los fallidos con su motivo;
@@ -24,9 +38,15 @@ y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/) de 
 
 ### Security
 
+- **Go 1.26.11 → 1.26.12** y dependencias con CVE nuevos: `x/net` 0.63.0 → 0.64.0, `goxmldsig` 1.6.0 → 1.6.1, `etree` 1.6.0 → 1.7.1 y `x/crypto` 0.59.0 → 0.60.0. `govulncheck` vuelve a 0 vulnerabilidades alcanzables.
 - **Go 1.22 → 1.26** (`go.mod`: `go 1.26.0`, `toolchain go1.26.11`; workflows con `go-version: "1.26"` y `Dockerfile` con `golang:1.26-alpine`). Corrige los CVE de la biblioteca estándar (`net/http`, `crypto/tls`, `crypto/x509`, `encoding/xml`, `net/url`, `encoding/asn1`, `net/textproto`).
 - Dependencias actualizadas: `goxmldsig` 1.4.0 → 1.6.0, `pgx/v5` 5.7.0 → 5.13.0 (inyección SQL GO-2026-5004), `excelize/v2` 2.8.1 → 2.11.1, `x/net` 0.21.0 → 0.63.0, `x/text` 0.14.0 → 0.44.0, `x/crypto` 0.19.0 → 0.59.0.
 - `govulncheck` pasa de 17 vulnerabilidades alcanzables a 0, y su job en `quality-gates.yml` ahora bloquea el merge (se quitó `continue-on-error`).
+
+### Fixed
+
+- El Redis en memoria de `scripts/dev-local.ps1` ahora hace correr los TTL (los límites por minuto no se reiniciaban).
+- La clave maestra por defecto de `dev-local.ps1` cumple el formato que exige la API.
 
 ### Changed
 

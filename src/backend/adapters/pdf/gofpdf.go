@@ -67,7 +67,7 @@ func (g *Generator) Generar(ctx context.Context, c *domain.Comprobante) ([]byte,
 	doc.Rect(qrBoxX, headerTopY, qrBoxW, identH, "D")
 	doc.SetXY(qrBoxX, headerTopY+1.5)
 	doc.SetFont("Arial", "B", 9)
-	doc.MultiCell(qrBoxW, 5, fmt.Sprintf("%s\n%s-%d", strings.ToUpper(string(c.Tipo)), c.Serie, c.Numero), "", "C", false)
+	doc.MultiCell(qrBoxW, 5, fmt.Sprintf("%s\n%s-%d", tituloTipo(c.Tipo), c.Serie, c.Numero), "", "C", false)
 
 	qrX := qrBoxX + (qrBoxW-qrSizeMM)/2
 	qrY := headerTopY + identH + 3
@@ -107,6 +107,10 @@ func (g *Generator) Generar(ctx context.Context, c *domain.Comprobante) ([]byte,
 		doc.CellFormat(leftColW, 5, "—", "", 1, "L", false, 0, "")
 	}
 	doc.CellFormat(leftColW, 5, fmt.Sprintf("Estado: %s", c.Estado), "", 1, "L", false, 0, "")
+	if ref := c.Referencia; ref != nil {
+		doc.CellFormat(leftColW, 5, fmt.Sprintf("Modifica: %s %s-%d", tituloTipo(ref.Tipo), ref.Serie, ref.Numero), "", 1, "L", false, 0, "")
+		doc.MultiCell(leftColW, 5, fmt.Sprintf("Motivo %s: %s", ref.Motivo, ref.Sustento), "", "L", false)
+	}
 
 	headerBottom := doc.GetY()
 	if rightBottom > headerBottom {
@@ -184,4 +188,12 @@ func (g *Generator) consultaURL(c *domain.Comprobante, ruc string) string {
 	q.Set("serie", c.Serie)
 	q.Set("numero", fmt.Sprintf("%d", c.Numero))
 	return g.baseURL + "/consulta?" + q.Encode()
+}
+
+// tituloTipo es el nombre del comprobante para imprimir.
+func tituloTipo(t domain.TipoComprobante) string {
+	if t == domain.TipoNotaCredito {
+		return "NOTA DE CREDITO"
+	}
+	return strings.ToUpper(string(t))
 }

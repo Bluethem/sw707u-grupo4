@@ -14,11 +14,14 @@ const (
 	AccionEmpresaActualizada          = "empresa.actualizada"
 	AccionLogin                       = "auth.login"
 	AccionLoginFallido                = "auth.login_fallido"
+	AccionClienteDatosExportados      = "cliente.datos_exportados"
+	AccionClienteAnonimizado          = "cliente.anonimizado"
 )
 
 const (
 	RecursoUsuario = "usuario"
 	RecursoEmpresa = "empresa"
+	RecursoCliente = "cliente"
 )
 
 // Evento es una entrada de la bitácora. Detalle nunca lleva contraseñas ni hashes.

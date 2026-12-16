@@ -7,7 +7,7 @@ import (
 
 const (
 	corsAllowMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-	corsAllowHeaders = "Authorization, Content-Type, Idempotency-Key"
+	corsAllowHeaders = "Authorization, Content-Type, Idempotency-Key, X-Archivo"
 )
 
 func defaultCORSOrigins() []string {

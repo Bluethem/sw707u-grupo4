@@ -117,6 +117,12 @@ func run() error {
 	credencialesSvc := &factapp.CredencialesSunat{Repo: credsRepo, AllowProduction: cfg.SunatAllowProduction}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
+	// El RUC de cada solicitud se contrasta con el padrón SUNAT importado.
+	padronRUC := postgres.NewPadronRUC(pool)
+	consultaRUC := postgres.NewConsultaRUC(pool, cipher, padronRUC)
+	padronCarga := postgres.NewPadronCarga(pool)
+	padronCarga.AlTerminar = padronRUC.Olvidar
+	solicitudesSvc.RUC = consultaRUC
 	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 	plataformaRepo := postgres.NewPlataformaRepository(pool)
@@ -141,6 +147,7 @@ func run() error {
 		blobs = storage.NewFS(cfg.BlobDir)
 	}
 
+	tributarioRepo := postgres.NewTributarioRepository(pool)
 	emisor := &factapp.Emisor{
 		UoW:       uow,
 		Stock:     postgres.NewStock(),
@@ -153,11 +160,13 @@ func run() error {
 		PDF:       pdf.New(cfg.FrontendPublicURL),
 		Storage:   blobs,
 		Empresas:  emisorEmpresaReader{repo: empresas},
+		Notas:     comprobantes,
+		Regimen:   tributarioRepo,
 	}
 	query := postgres.NewComprobanteQuery(pool)
 	comprobanteSvc := &factapp.Comprobantes{
 		UoW: uow, Query: query, Lifecycle: comprobantes,
-		Outbox: postgres.NewOutbox(), OutboxRead: query,
+		Outbox: postgres.NewOutbox(), OutboxRead: query, Notas: query,
 	}
 	resumenRepo := postgres.NewResumenRepository(pool)
 	resumenSvc := &factapp.Resumenes{
@@ -177,20 +186,29 @@ func run() error {
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc, CORSOrigins: cfg.CORSOrigins,
-		Credenciales:        credencialesSvc,
-		APIKeys:             apiKeysRepo,
-		Solicitudes:         solicitudesSvc,
-		SolicitudesUsuario:  solicitudesUsuarioRepo,
-		Empresas:            empresas,
-		PlatformAdmins:      platformAdminsRepo,
-		Plataforma:          plataformaRepo,
-		AuditoriaPlataforma: auditoriaPlataformaRepo,
-		Webhooks:            webhookSvc,
-		Notificaciones:      notificacionesSvc,
-		Uso:                 redisadapter.NewUsoStore(redisClient),
-		Metrics:             postgres.NewMetricsRepository(pool),
-		RateLimiter:         redisadapter.NewRedisLimiter(redisClient),
-		RateLimitPerMin:     cfg.RateLimitPerMin, PublicRateLimitPerMin: cfg.PublicRateLimitPerMin,
+		DatosPersonales:        postgres.NewDatosPersonalesRepository(pool),
+		Credenciales:           credencialesSvc,
+		APIKeys:                apiKeysRepo,
+		Solicitudes:            solicitudesSvc,
+		FrontendURL:            cfg.FrontendPublicURL,
+		ConsultaRUC:            consultaRUC,
+		Catalogos:              postgres.NewCatalogosPlataforma(pool),
+		Perfiles:               postgres.NewPerfilesRepository(pool),
+		PadronCarga:            padronCarga,
+		Tributario:             postgres.NewTributarioRepository(pool),
+		Tareas:                 postgres.NewTareasRepository(pool),
+		PasswordVerificaciones: postgres.NewPasswordVerificacionRepository(pool),
+		SolicitudesUsuario:     solicitudesUsuarioRepo,
+		Empresas:               empresas,
+		PlatformAdmins:         platformAdminsRepo,
+		Plataforma:             plataformaRepo,
+		AuditoriaPlataforma:    auditoriaPlataformaRepo,
+		Webhooks:               webhookSvc,
+		Notificaciones:         notificacionesSvc,
+		Uso:                    redisadapter.NewUsoStore(redisClient),
+		Metrics:                postgres.NewMetricsRepository(pool),
+		RateLimiter:            redisadapter.NewRedisLimiter(redisClient),
+		RateLimitPerMin:        cfg.RateLimitPerMin, PublicRateLimitPerMin: cfg.PublicRateLimitPerMin,
 		LoginRateLimitPerMin: cfg.LoginRateLimitPerMin,
 	})
 

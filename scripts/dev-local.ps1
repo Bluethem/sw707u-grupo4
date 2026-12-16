@@ -171,7 +171,7 @@ function Set-EnvBackend([string]$db, [int]$redisDb) {
     $env:BLOB_DIR            = $Blobs
     $env:FRONTEND_PUBLIC_URL = "http://localhost:$WebPort"
     $env:SUNAT_FAKE_MODE     = $SunatFakeMode
-    if (-not $env:SECRETS_MASTER_KEY) { $env:SECRETS_MASTER_KEY = 'devlocal-0123456789abcdef0123456' }
+    if (-not $env:SECRETS_MASTER_KEY) { $env:SECRETS_MASTER_KEY = 'ZGV2bG9jYWwtMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY=' }
 }
 
 # ---------------------------------------------------------------- postgres

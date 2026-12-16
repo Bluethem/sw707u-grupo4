@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
+import { ModalShell } from "@/components/admin/ModalShell";
 import { ApiError, apiFetch } from "@/lib/api";
 import { rucValido } from "@/lib/empresa";
 
 type Modo = "empresa" | "desarrollador";
+
+type RegimenPublico = { codigo: string; nombre: string; descripcion: string; permite_factura: boolean };
 
 const ayuda: React.CSSProperties = { margin: 0, fontSize: "13px", color: "var(--color-warm-gray)" };
 
@@ -28,6 +31,17 @@ export default function SolicitarAccesoPage() {
   const [empresaRazon, setEmpresaRazon] = useState("");
   const [empresaAdmin, setEmpresaAdmin] = useState("");
   const [empresaEmail, setEmpresaEmail] = useState("");
+  const [aceptaPrivacidad, setAceptaPrivacidad] = useState(false);
+  const [empresaRegimen, setEmpresaRegimen] = useState("");
+  const [regimenes, setRegimenes] = useState<RegimenPublico[]>([]);
+
+  useEffect(() => {
+    apiFetch<RegimenPublico[]>("/api/v1/publico/regimenes", { token: null })
+      .then(setRegimenes)
+      .catch(() => setRegimenes([]));
+  }, []);
+  const [mensaje, setMensaje] = useState<string | undefined>();
+  const [sinNegocio, setSinNegocio] = useState<RucSinNegocio | null>(null);
 
   const [devRuc, setDevRuc] = useState("");
   const [devNombre, setDevNombre] = useState("");
@@ -54,10 +68,14 @@ export default function SolicitarAccesoPage() {
       return;
     }
     setRucError(undefined);
+    if (modo === "empresa" && !aceptaPrivacidad) {
+      setError("Para continuar debes aceptar la política de privacidad.");
+      return;
+    }
     setEnviando(true);
     try {
       if (modo === "empresa") {
-        await apiFetch("/api/v1/solicitudes-acceso", {
+        const res = await apiFetch<{ mensaje?: string }>("/api/v1/solicitudes-acceso", {
           method: "POST",
           token: null,
           body: {
@@ -65,8 +83,11 @@ export default function SolicitarAccesoPage() {
             razon_social: empresaRazon.trim(),
             admin_nombre: empresaAdmin.trim(),
             admin_email: empresaEmail.trim(),
+            acepta_privacidad: aceptaPrivacidad,
+            regimen: empresaRegimen,
           },
         });
+        setMensaje(res?.mensaje);
       } else {
         await apiFetch("/api/v1/solicitudes-desarrollador", {
           method: "POST",
@@ -76,6 +97,11 @@ export default function SolicitarAccesoPage() {
       }
       setEnviada(true);
     } catch (err) {
+      const body = err instanceof ApiError ? (err.body as { codigo?: string; ruc?: RucSinNegocio } | undefined) : undefined;
+      if (body?.codigo === "ruc_sin_negocio" && body.ruc) {
+        setSinNegocio(body.ruc);
+        return;
+      }
       setError(err instanceof ApiError ? err.message : "No se pudo enviar la solicitud");
     } finally {
       setEnviando(false);
@@ -144,7 +170,8 @@ export default function SolicitarAccesoPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-16)" }}>
             <p role="status" style={{ margin: 0 }}>
               {modo === "empresa"
-                ? "Solicitud recibida. Revisaremos los datos y te contactaremos al correo indicado."
+                ? mensaje ??
+                  "Te enviamos un correo para confirmar tu dirección. Revisaremos la solicitud cuando lo confirmes."
                 : "Solicitud enviada. El administrador de la empresa revisará tu acceso."}
             </p>
             <Link href="/login" style={{ color: "var(--color-cyan-edge)", fontSize: "var(--text-body)" }}>
@@ -180,10 +207,52 @@ export default function SolicitarAccesoPage() {
                   onChange={(e) => setEmpresaEmail(e.target.value)}
                   required
                 />
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "13px" }}>
+                  <span>Régimen tributario</span>
+                  <select
+                    value={empresaRegimen}
+                    onChange={(e) => setEmpresaRegimen(e.target.value)}
+                    required
+                    style={{
+                      padding: "8px 12px",
+                      borderRadius: "var(--radius-inputs)",
+                      border: "1px solid var(--color-stone-muted)",
+                      fontSize: "var(--text-body)",
+                      background: "var(--color-pure-white)",
+                    }}
+                  >
+                    <option value="">Elige el régimen de tu ficha RUC…</option>
+                    {regimenes.map((r) => (
+                      <option key={r.codigo} value={r.codigo}>
+                        {r.nombre}
+                        {r.permite_factura ? "" : " (solo boletas)"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <p style={ayuda}>
-                  La cuenta de administrador se crea al aprobar la solicitud. Después, el administrador crea un usuario
-                  desarrollador para generar la API key.
+                  Lo encuentras en tu ficha RUC (SUNAT SOL → Mi RUC y otros registros) o te lo dice tu contador. En el
+                  Nuevo RUS solo se pueden emitir boletas.
                 </p>
+                <p style={ayuda}>
+                  Verificamos el RUC con el padrón de SUNAT (debe estar activo y habido) y te enviaremos un correo para
+                  confirmar tu dirección. La cuenta de administrador se crea al aprobar la solicitud.
+                </p>
+                <label style={{ display: "flex", gap: "var(--spacing-8)", alignItems: "flex-start", fontSize: "13px" }}>
+                  <input
+                    type="checkbox"
+                    checked={aceptaPrivacidad}
+                    onChange={(e) => setAceptaPrivacidad(e.target.checked)}
+                    style={{ marginTop: 3 }}
+                  />
+                  <span>
+                    Autorizo el tratamiento de mis datos personales para gestionar esta solicitud y el servicio, según la{" "}
+                    <Link href="/privacidad" target="_blank" style={{ color: "var(--color-cyan-edge)" }}>
+                      política de privacidad
+                    </Link>{" "}
+                    (Ley N.° 29733).
+                  </span>
+                </label>
               </>
             ) : (
               <>
@@ -217,6 +286,60 @@ export default function SolicitarAccesoPage() {
           </form>
         )}
       </Card>
+      <LevantarRucModal info={sinNegocio} onClose={() => setSinNegocio(null)} />
     </main>
+  );
+}
+
+type RucSinNegocio = {
+  razon_social?: string;
+  estado?: string;
+  condicion?: string;
+  tipo_contribuyente?: string;
+};
+
+// Se muestra cuando SUNAT registra el RUC como persona natural sin negocio:
+// explica cómo habilitarlo para emitir facturas.
+function LevantarRucModal({ info, onClose }: { info: RucSinNegocio | null; onClose: () => void }) {
+  const li: React.CSSProperties = { marginBottom: 6 };
+  return (
+    <ModalShell open={info !== null} title="Tu RUC todavía no puede facturar" onClose={onClose} maxWidth={560}>
+      <p style={{ margin: "0 0 var(--spacing-8)" }}>
+        SUNAT registra a <strong>{info?.razon_social}</strong> como <strong>{info?.tipo_contribuyente}</strong>. Ese RUC
+        sirve para rentas de trabajo (recibos por honorarios), pero no para emitir facturas ni boletas de un negocio.
+      </p>
+      <p style={{ margin: "0 0 var(--spacing-8)", fontWeight: 500 }}>Para habilitarlo:</p>
+      <ol style={{ margin: "0 0 var(--spacing-12)", paddingLeft: 18, fontSize: "14px", lineHeight: 1.5 }}>
+        <li style={li}>
+          Entra a <strong>SUNAT Operaciones en Línea</strong> con tu Clave SOL y actualiza tu RUC: agrega una{" "}
+          <strong>actividad económica</strong> de negocio y afíliate a un <strong>régimen de renta empresarial</strong>{" "}
+          (Especial, MYPE Tributario o General). En el Nuevo RUS no se pueden emitir facturas.{" "}
+          <a
+            href="https://orientacion.sunat.gob.pe/3-actualizacion-de-actividad-economica"
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: "var(--color-cyan-edge)" }}
+          >
+            Guía de SUNAT
+          </a>
+        </li>
+        <li style={li}>
+          Espera a que la Consulta RUC muestre <strong>PERSONA NATURAL CON NEGOCIO</strong>.
+        </li>
+        <li style={li}>
+          Afíliate al <strong>SEE - Del Contribuyente</strong> y pide tu Certificado Digital Tributario (gratuito).
+        </li>
+        <li style={li}>Vuelve a enviar esta solicitud.</li>
+      </ol>
+      <p style={{ margin: "0 0 var(--spacing-12)", fontSize: "13px", color: "var(--color-warm-gray)" }}>
+        Ojo: desde ese momento tendrás que declarar todos los meses aunque no vendas. Consúltalo con un contador antes de
+        hacer el cambio.
+      </p>
+      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        <Button type="button" onClick={onClose}>
+          Entendido
+        </Button>
+      </div>
+    </ModalShell>
   );
 }

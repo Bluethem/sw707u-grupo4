@@ -49,6 +49,7 @@ export function UsuariosAdmin() {
   const [modal, setModal] = useState<{ mode: UsuarioModalMode; usuario: UsuarioItem | null } | null>(null);
   const [confirmar, setConfirmar] = useState<UsuarioItem | null>(null);
   const [cambiandoId, setCambiandoId] = useState<string | null>(null);
+  const [limite, setLimite] = useState<{ max_cajeros: number | null; cajeros_activos: number } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,6 +62,11 @@ export function UsuariosAdmin() {
       setItems(Array.isArray(lista) ? lista : []);
       setYoId(me.usuario.id);
       setMiRol(me.usuario.rol);
+      if (me.usuario.rol === "administrador") {
+        apiFetch<{ max_cajeros: number | null; cajeros_activos: number }>("/api/v1/usuarios/limite-cajeros")
+          .then(setLimite)
+          .catch(() => setLimite(null));
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         router.replace("/login");
@@ -146,6 +152,24 @@ export function UsuariosAdmin() {
             {resumen.desarrolladores ? ` · ${resumen.desarrolladores} desarrollador${resumen.desarrolladores === 1 ? "" : "es"}` : ""}
             {resumen.inactivos ? ` · ${resumen.inactivos} inactivo${resumen.inactivos === 1 ? "" : "s"}` : ""}
           </p>
+          {limite ? (
+            <p
+              style={{
+                margin: "4px 0 0",
+                fontSize: "var(--text-body)",
+                color:
+                  limite.max_cajeros !== null && limite.cajeros_activos >= limite.max_cajeros
+                    ? "var(--color-error-text)"
+                    : "var(--color-warm-gray)",
+              }}
+            >
+              {limite.max_cajeros === null
+                ? `Cajeros activos: ${limite.cajeros_activos} (tu plan no tiene límite)`
+                : limite.cajeros_activos >= limite.max_cajeros
+                  ? `Usas ${limite.cajeros_activos} de ${limite.max_cajeros} cajeros: desactiva uno o pide ampliar el límite para agregar otro`
+                  : `Cajeros activos: ${limite.cajeros_activos} de ${limite.max_cajeros} que permite tu plan`}
+            </p>
+          ) : null}
         </div>
         <Button type="button" onClick={() => setModal({ mode: "create", usuario: null })}>
           Nuevo usuario

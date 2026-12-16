@@ -40,32 +40,51 @@ func (a *API) actualizarEmpresaPlataforma(w http.ResponseWriter, r *http.Request
 	}
 	var input struct {
 		Activa *bool `json:"activa"`
+		// MaxCajeros: 0 = sin límite.
+		MaxCajeros *int `json:"max_cajeros"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	if input.Activa == nil {
-		writeError(w, http.StatusBadRequest, "activa es requerido")
+	if input.Activa == nil && input.MaxCajeros == nil {
+		writeError(w, http.StatusBadRequest, "activa o max_cajeros es requerido")
 		return
 	}
 	id := r.PathValue("id")
-	if err := a.plataforma.ActualizarEmpresaActiva(r.Context(), id, *input.Activa); err != nil {
-		writeDomainError(w, err)
-		return
+	current, _ := platformauth.UserFromContext(r.Context())
+	respuesta := map[string]any{"id": id}
+	if input.MaxCajeros != nil {
+		if a.catalogos == nil {
+			writeError(w, http.StatusInternalServerError, "error interno")
+			return
+		}
+		if err := a.catalogos.FijarLimiteCajeros(r.Context(), id, *input.MaxCajeros); err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		a.auditarPlataforma(r.Context(), current, "empresa.limite_cajeros", "empresa", id,
+			map[string]any{"max_cajeros": *input.MaxCajeros})
+		respuesta["max_cajeros"] = *input.MaxCajeros
 	}
-	if !*input.Activa {
-		// Cerrar las sesiones abiertas del tenant: el login ya bloquea empresas
-		// inactivas, pero las sesiones existentes deben caer también.
-		if usuarios, err := a.plataforma.ListarUsuarios(r.Context(), id, ""); err == nil {
-			for _, usuario := range usuarios {
-				_, _ = a.sessions.DeleteForUser(r.Context(), usuario.ID, "")
+	if input.Activa != nil {
+		if err := a.plataforma.ActualizarEmpresaActiva(r.Context(), id, *input.Activa); err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		if !*input.Activa {
+			// Cerrar las sesiones abiertas del tenant: el login ya bloquea empresas
+			// inactivas, pero las sesiones existentes deben caer también.
+			if usuarios, err := a.plataforma.ListarUsuarios(r.Context(), id, ""); err == nil {
+				for _, usuario := range usuarios {
+					_, _ = a.sessions.DeleteForUser(r.Context(), usuario.ID, "")
+				}
 			}
 		}
+		log.Printf("plataforma: empresa %s activa=%v", id, *input.Activa)
+		a.auditarPlataforma(r.Context(), current, "empresa.actualizar", "empresa", id, map[string]any{"activa": *input.Activa})
+		respuesta["activa"] = *input.Activa
 	}
-	log.Printf("plataforma: empresa %s activa=%v", id, *input.Activa)
-	current, _ := platformauth.UserFromContext(r.Context())
-	a.auditarPlataforma(r.Context(), current, "empresa.actualizar", "empresa", id, map[string]any{"activa": *input.Activa})
-	writeJSON(w, http.StatusOK, map[string]any{"id": id, "activa": *input.Activa})
+	writeJSON(w, http.StatusOK, respuesta)
 }
 
 func (a *API) listarUsuariosPlataforma(w http.ResponseWriter, r *http.Request) {

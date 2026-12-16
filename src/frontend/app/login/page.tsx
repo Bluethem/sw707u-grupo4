@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
-import { homePathForRol, setToken } from "@/lib/auth";
+import { setToken } from "@/lib/auth";
+import { destinoInicial, olvidarPerfil } from "@/lib/perfil";
 import { useAuth } from "@/components/shell/AuthProvider";
 
 export default function LoginPage() {
@@ -15,15 +16,19 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [formError, setFormError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
+  const entrando = useRef(false);
 
   useEffect(() => {
-    if (!authLoading && me) router.replace(homePathForRol(me.rol));
+    if (!authLoading && me && !entrando.current) {
+      void destinoInicial(me.rol).then((ruta) => router.replace(ruta));
+    }
   }, [authLoading, me, router]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError(undefined);
     setSubmitting(true);
+    entrando.current = true;
     try {
       const data = await apiFetch<{ token: string }>("/api/v1/auth/login", {
         method: "POST",
@@ -31,13 +36,16 @@ export default function LoginPage() {
         token: null,
       });
       setToken(data.token);
+      olvidarPerfil();
       const next = await refresh();
       if (!next) {
         setFormError("No se pudo cargar tu perfil. Reintenta en unos segundos.");
+        entrando.current = false;
         return;
       }
-      router.replace(homePathForRol(next.rol));
+      router.replace(await destinoInicial(next.rol));
     } catch (err) {
+      entrando.current = false;
       if (err instanceof ApiError && err.status === 401) {
         setFormError("Credenciales inválidas");
       } else if (err instanceof ApiError) {
@@ -104,6 +112,11 @@ export default function LoginPage() {
             {submitting ? "Ingresando…" : "Iniciar sesión"}
           </Button>
         </form>
+        <p style={{ textAlign: "center", margin: "var(--spacing-12) 0 0", fontSize: "13px" }}>
+          <Link href="/olvide-password" style={{ color: "var(--color-cyan-edge)" }}>
+            ¿Olvidaste tu contraseña?
+          </Link>
+        </p>
         <p style={{ textAlign: "center", margin: "var(--spacing-16) 0 0", fontSize: "13px", color: "var(--color-warm-gray)" }}>
           ¿Tu empresa aún no tiene cuenta?{" "}
           <Link href="/solicitar-acceso" style={{ color: "var(--color-cyan-edge)" }}>

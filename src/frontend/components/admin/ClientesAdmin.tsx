@@ -67,6 +67,43 @@ export function ClientesAdmin() {
     setFormOpen(true);
   }
 
+  // Derecho de acceso (Ley 29733): descarga los datos del titular en JSON.
+  async function exportarDatos(c: ClienteItem) {
+    try {
+      const datos = await apiFetch<unknown>(`/api/v1/clientes/${c.id}/datos-personales`);
+      const blob = new Blob([JSON.stringify(datos, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `datos-personales-${c.tipo_doc}-${c.numero}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "No se pudieron exportar los datos");
+    }
+  }
+
+  // Derecho de cancelación: borra al titular del maestro; los comprobantes se conservan.
+  async function anonimizar(c: ClienteItem) {
+    if (
+      !window.confirm(
+        `¿Anonimizar a ${c.razon_social} (${c.tipo_doc} ${c.numero})?\n\n` +
+          "Se borran su nombre, documento, dirección y correo del maestro de clientes. No se puede deshacer. " +
+          "Los comprobantes ya emitidos se conservan por obligación tributaria.",
+      )
+    )
+      return;
+    setDeactivatingId(c.id);
+    try {
+      await apiFetch(`/api/v1/clientes/${c.id}/anonimizar`, { method: "POST" });
+      void load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "No se pudo anonimizar");
+    } finally {
+      setDeactivatingId(null);
+    }
+  }
+
   async function deactivate(c: ClienteItem) {
     if (!c.activo) return;
     if (!window.confirm(`¿Desactivar ${c.tipo_doc} ${c.numero}?`)) return;
@@ -194,6 +231,27 @@ export function ClientesAdmin() {
                             style={{ padding: "4px 10px", color: "var(--color-error-text)" }}
                           >
                             Desactivar
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => void exportarDatos(c)}
+                          style={{ padding: "4px 10px" }}
+                          title="Derecho de acceso (Ley 29733)"
+                        >
+                          Exportar datos
+                        </Button>
+                        {!c.numero.startsWith("ANON-") ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={deactivatingId === c.id}
+                            onClick={() => void anonimizar(c)}
+                            style={{ padding: "4px 10px", color: "var(--color-error-text)" }}
+                            title="Derecho de cancelación (Ley 29733)"
+                          >
+                            Anonimizar
                           </Button>
                         ) : null}
                       </div>

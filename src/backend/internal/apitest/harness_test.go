@@ -28,6 +28,7 @@ import (
 	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
 	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/httpapi"
+	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/secrets"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/webhooks"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -54,6 +55,11 @@ type harness struct {
 	gestion  *gestionapp.Service
 	usuarios *postgres.UsuarioRepository
 	sessions *redisadapter.SessionStore
+	// documentos firma el resumen diario y la baja en el worker de prueba.
+	documentos *factapp.Documentos
+	// consultaRUC permite apuntar los proveedores RUC a servidores de prueba.
+	consultaRUC *postgres.ConsultaRUC
+	padronCarga *postgres.PadronCarga
 }
 
 type seedData struct {
@@ -100,9 +106,36 @@ func newHarness(t *testing.T) *harness {
 			comprobante_lineas, comprobantes, stock_movimientos,
 			productos_stock, productos, series_correlativos, clientes, usuarios,
 			config_catalogo, empresas, solicitudes_acceso, platform_admins,
-			email_outbox, invitaciones, webhook_entregas, auditoria_plataforma
+			email_outbox, invitaciones, webhook_entregas, auditoria_plataforma, perfiles_usuario,
+			cronograma_vencimientos, periodos_tributarios, password_verificaciones
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("limpiar Postgres: %v", err)
+	}
+	// Catálogos SUNAT y parámetros vuelven a su estado inicial.
+	if _, err := pool.Exec(ctx, `
+		DELETE FROM catalogo_sunat WHERE NOT oficial;
+		UPDATE catalogo_sunat SET
+		  habilitado = (catalogo = '03' AND codigo IN ('NIU','ZZ','KGM','LTR','MTR','BX'))
+		            OR (catalogo = '07' AND codigo IN ('10','20','30'))
+		            OR (catalogo = '09' AND codigo IN ('01','06','07'));
+		UPDATE parametros_plataforma SET valor = CASE clave
+		  WHEN 'empresas.max_cajeros_default' THEN '5'
+		  WHEN 'catalogo.precio_minimo_default' THEN '0.01'
+		  WHEN 'catalogo.carga_max_filas_default' THEN '500'
+		  WHEN 'catalogo.carga_max_filas_tope' THEN '2000'
+		  WHEN 'catalogo.carga_max_mb_default' THEN '2'
+		  WHEN 'catalogo.carga_max_mb_tope' THEN '20'
+		  WHEN 'consulta_ruc.timeout_segundos' THEN '10'
+		  ELSE valor END`); err != nil {
+		t.Fatalf("restablecer catálogos: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE ruc_proveedores SET activo = false, token_enc = NULL, token_final = '',
+		  consultas = 0, errores = 0, ultimo_uso = NULL, ultimo_error = '', ultimo_error_en = NULL,
+		  cupo_mensual = NULL, limite_diario = NULL, cupo_reportado_total = NULL,
+		  cupo_reportado_restante = NULL, cupo_reportado_en = NULL, cupo_reportado_fuente = '', cupo_reportado_base = 0;
+		DELETE FROM ruc_proveedor_uso`); err != nil {
+		t.Fatalf("limpiar proveedores RUC: %v", err)
 	}
 
 	redisOptions, err := redislib.ParseURL(redisURL)
@@ -147,6 +180,8 @@ func newHarness(t *testing.T) *harness {
 		Series:    postgres.NewSeries(), Comps: comprobantes, Outbox: postgres.NewOutbox(),
 		Firma: firma.Fake{}, PDF: pdf.Fake{}, Storage: blobStore,
 		Empresas: harnessEmpresaReader{repo: empresas},
+		Notas:    comprobantes,
+		Regimen:  postgres.NewTributarioRepository(pool),
 	}
 	documentosSvc := &factapp.Documentos{
 		Query: query, Storage: blobStore, Firma: firma.Fake{}, Pdf: pdf.Fake{},
@@ -156,7 +191,7 @@ func newHarness(t *testing.T) *harness {
 	consultaSvc := &factapp.Consulta{Repo: query, Tokens: consultaStore}
 	comprobanteSvc := &factapp.Comprobantes{
 		UoW: uow, Query: query, Lifecycle: comprobantes,
-		Outbox: postgres.NewOutbox(), OutboxRead: query,
+		Outbox: postgres.NewOutbox(), OutboxRead: query, Notas: query,
 	}
 	resumenRepo := postgres.NewResumenRepository(pool)
 	resumenSvc := &factapp.Resumenes{
@@ -166,6 +201,16 @@ func newHarness(t *testing.T) *harness {
 	reporteSvc := &factapp.Reportes{Store: reporteRepo}
 	apiKeysRepo := postgres.NewAPIKeysRepository(pool)
 	solicitudesSvc := plataformaapp.NewService(postgres.NewSolicitudRepository(pool))
+	testCipher, err := secrets.NewCipher("ZGV2bG9jYWwtMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY=")
+	if err != nil {
+		t.Fatalf("cifrador de prueba: %v", err)
+	}
+	padronRUC := postgres.NewPadronRUC(pool)
+	consultaRUC := postgres.NewConsultaRUC(pool, testCipher, padronRUC)
+	padronCarga := postgres.NewPadronCarga(pool)
+	padronCarga.AlTerminar = padronRUC.Olvidar
+	consultaRUC.BaseURLs = map[string]string{}
+	solicitudesSvc.RUC = consultaRUC
 	solicitudesUsuarioRepo := postgres.NewSolicitudUsuarioRepository(pool)
 	platformAdminsRepo := postgres.NewPlatformAdminRepository(pool)
 	plataformaRepo := postgres.NewPlataformaRepository(pool)
@@ -180,18 +225,26 @@ func newHarness(t *testing.T) *harness {
 		Gestion: gestion, Usuarios: usuarios, Sessions: sessions,
 		Emisor: emisor, Query: query, Comprobantes: comprobanteSvc, Documentos: documentosSvc,
 		Consulta: consultaSvc, Resumenes: resumenSvc, Reportes: reporteSvc,
-		APIKeys:             apiKeysRepo,
-		Solicitudes:         solicitudesSvc,
-		SolicitudesUsuario:  solicitudesUsuarioRepo,
-		Empresas:            empresas,
-		PlatformAdmins:      platformAdminsRepo,
-		Plataforma:          plataformaRepo,
-		AuditoriaPlataforma: auditoriaPlataformaRepo,
-		Webhooks:            webhookSvc,
-		Notificaciones:      notificacionesSvc,
-		Uso:                 redisadapter.NewUsoStore(redisClient),
-		Metrics:             postgres.NewMetricsRepository(pool),
-		RateLimiter:         redisadapter.NewRedisLimiter(redisClient),
+		DatosPersonales:        postgres.NewDatosPersonalesRepository(pool),
+		ConsultaRUC:            consultaRUC,
+		Catalogos:              postgres.NewCatalogosPlataforma(pool),
+		Perfiles:               postgres.NewPerfilesRepository(pool),
+		PadronCarga:            padronCarga,
+		Tributario:             postgres.NewTributarioRepository(pool),
+		Tareas:                 postgres.NewTareasRepository(pool),
+		PasswordVerificaciones: postgres.NewPasswordVerificacionRepository(pool),
+		APIKeys:                apiKeysRepo,
+		Solicitudes:            solicitudesSvc,
+		SolicitudesUsuario:     solicitudesUsuarioRepo,
+		Empresas:               empresas,
+		PlatformAdmins:         platformAdminsRepo,
+		Plataforma:             plataformaRepo,
+		AuditoriaPlataforma:    auditoriaPlataformaRepo,
+		Webhooks:               webhookSvc,
+		Notificaciones:         notificacionesSvc,
+		Uso:                    redisadapter.NewUsoStore(redisClient),
+		Metrics:                postgres.NewMetricsRepository(pool),
+		RateLimiter:            redisadapter.NewRedisLimiter(redisClient),
 		// Holgado: los tests de rate limit crean su propia key con límite 1.
 		RateLimitPerMin: 600,
 	}))
@@ -199,7 +252,7 @@ func newHarness(t *testing.T) *harness {
 
 	return &harness{
 		server: server, pool: pool, redis: redisClient, storage: blobStore, gestion: gestion,
-		usuarios: usuarios, sessions: sessions,
+		usuarios: usuarios, sessions: sessions, documentos: documentosSvc, consultaRUC: consultaRUC, padronCarga: padronCarga,
 	}
 }
 
@@ -208,9 +261,13 @@ func (h *harness) newProcesadorEnvio(mode sunat.Mode) *factapp.ProcesadorEnvio {
 		Outbox:       postgres.NewOutboxConsumer(h.pool),
 		Comprobantes: postgres.NewComprobanteQuery(h.pool),
 		Resumenes:    postgres.NewResumenRepository(h.pool),
+		Bajas:        postgres.NewBajaRepository(h.pool),
+		Documentos:   h.documentos,
 		Storage:      h.storage,
 		Sunat:        sunat.NewFake(mode),
+		EsperaTicket: time.Nanosecond,
 		Webhooks:     webhooks.NewService(postgres.NewWebhookRepository(h.pool), postgres.NewComprobanteQuery(h.pool)),
+		Stock:        postgres.NewStockReposicion(h.pool),
 		BatchSize:    10,
 		MaxIntentos:  5,
 		BackoffBase:  time.Second,

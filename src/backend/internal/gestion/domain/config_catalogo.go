@@ -7,8 +7,27 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Unidades de medida SUNAT habilitadas por defecto.
+// Unidades de medida SUNAT habilitadas por defecto (si no hay catálogo en BD).
 var UnidadesSUNAT = []string{"NIU", "ZZ", "KGM", "LTR", "MTR", "BX"}
+
+// LimitesCatalogo son los valores que fija la plataforma (superadmin): códigos
+// habilitados en los catálogos SUNAT y topes de la carga masiva.
+type LimitesCatalogo struct {
+	Unidades     []string
+	Afectaciones []string
+	MaxFilas     int
+	MaxMB        int
+}
+
+// DefaultLimites aplica cuando no hay catálogos en la base de datos.
+func DefaultLimites() LimitesCatalogo {
+	return LimitesCatalogo{
+		Unidades:     append([]string{}, UnidadesSUNAT...),
+		Afectaciones: []string{AfectacionGravado, AfectacionExonerado, AfectacionInafecto},
+		MaxFilas:     2000,
+		MaxMB:        20,
+	}
+}
 
 // ConfigCatalogo contiene las reglas de validación del catálogo para una empresa.
 // Si la empresa no tiene fila en BD se usan los valores de DefaultConfigCatalogo().
@@ -37,39 +56,52 @@ func DefaultConfigCatalogo(empresaID string) ConfigCatalogo {
 	}
 }
 
-// ValidarConfigCatalogo verifica que los valores propuestos sean coherentes.
+// ValidarConfigCatalogo verifica la configuración con los límites por defecto.
 func ValidarConfigCatalogo(c ConfigCatalogo) error {
+	return ValidarConfigCatalogoCon(c, DefaultLimites())
+}
+
+// ValidarConfigCatalogoCon verifica que los valores propuestos sean coherentes
+// y estén dentro de lo que habilita la plataforma.
+func ValidarConfigCatalogoCon(c ConfigCatalogo, lim LimitesCatalogo) error {
 	if !c.PrecioMinimo.GreaterThan(decimal.Zero) {
 		return fmt.Errorf("%w: precio_minimo debe ser > 0", ErrInvalido)
 	}
 	if c.PrecioMaximo != nil && c.PrecioMaximo.LessThan(c.PrecioMinimo) {
 		return fmt.Errorf("%w: precio_maximo debe ser >= precio_minimo", ErrInvalido)
 	}
-	if c.CargaMaxFilas < 1 || c.CargaMaxFilas > 2000 {
-		return fmt.Errorf("%w: carga_max_filas debe estar entre 1 y 2000", ErrInvalido)
+	if c.CargaMaxFilas < 1 || c.CargaMaxFilas > lim.MaxFilas {
+		return fmt.Errorf("%w: carga_max_filas debe estar entre 1 y %d", ErrInvalido, lim.MaxFilas)
 	}
-	if c.CargaMaxMB < 1 || c.CargaMaxMB > 20 {
-		return fmt.Errorf("%w: carga_max_mb debe estar entre 1 y 20", ErrInvalido)
+	if c.CargaMaxMB < 1 || c.CargaMaxMB > lim.MaxMB {
+		return fmt.Errorf("%w: carga_max_mb debe estar entre 1 y %d", ErrInvalido, lim.MaxMB)
 	}
 	if len(c.UnidadesPermitidas) == 0 {
 		return fmt.Errorf("%w: debe haber al menos una unidad permitida", ErrInvalido)
 	}
 	for _, u := range c.UnidadesPermitidas {
-		if !unidadValida(u) {
-			return fmt.Errorf("%w: unidad desconocida: %q", ErrInvalido, u)
+		if !contiene(lim.Unidades, u) {
+			return fmt.Errorf("%w: unidad %q no habilitada en la plataforma", ErrInvalido, u)
 		}
 	}
 	if len(c.AfectacionesPermitidas) == 0 {
 		return fmt.Errorf("%w: debe haber al menos una afectacion permitida", ErrInvalido)
 	}
 	for _, a := range c.AfectacionesPermitidas {
-		switch a {
-		case AfectacionGravado, AfectacionExonerado, AfectacionInafecto:
-		default:
-			return fmt.Errorf("%w: afectacion desconocida: %q", ErrInvalido, a)
+		if !contiene(lim.Afectaciones, a) {
+			return fmt.Errorf("%w: afectacion %q no habilitada en la plataforma", ErrInvalido, a)
 		}
 	}
 	return nil
+}
+
+func contiene(lista []string, v string) bool {
+	for _, x := range lista {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 // UnidadPermitida verifica si una unidad está en la lista configurada.
@@ -117,13 +149,4 @@ func (c ConfigCatalogo) ValidarContraCatalogo(p Producto) error {
 		return c.PrecioEnRango(p.Precio)
 	}
 	return nil
-}
-
-func unidadValida(u string) bool {
-	for _, v := range UnidadesSUNAT {
-		if v == u {
-			return true
-		}
-	}
-	return false
 }

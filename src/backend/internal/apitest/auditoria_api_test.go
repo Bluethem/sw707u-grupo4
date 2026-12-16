@@ -64,9 +64,7 @@ func TestAPI_Auditoria_RegistraCambios(t *testing.T) {
 	if _, st := h.login(t, "caja@empresa.test", "equivocada"); st != http.StatusUnauthorized {
 		t.Fatalf("login fallido: status %d", st)
 	}
-	res := h.request(t, http.MethodPost, "/api/v1/auth/password", tokenCajero, map[string]any{
-		"password_actual": "Cajero123!", "password_nueva": "Cajero456!",
-	})
+	res := h.cambiarPasswordConCodigo(t, tokenCajero, "caja@empresa.test", "Cajero123!", "Cajero456!")
 	requireStatus(t, res, http.StatusOK)
 	res.Body.Close()
 	if st := patchUsuario(t, h, seed.Token, map[string]any{"id": cajero.ID, "rol": "administrador", "nombre": "Caja Jefe"}); st != http.StatusOK {

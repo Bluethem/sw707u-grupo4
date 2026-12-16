@@ -22,7 +22,7 @@ func NewResumenRepository(pool *pgxpool.Pool) *ResumenRepository {
 
 func (r *ResumenRepository) List(ctx context.Context, empresaID string) ([]domain.ResumenDiario, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, empresa_id, fecha, correlativo, estado, ticket, creado_en
+		SELECT id, empresa_id, fecha, correlativo, estado, ticket, generado, sunat_codigo, sunat_mensaje, creado_en
 		FROM resumenes_diarios
 		WHERE empresa_id = $1
 		ORDER BY fecha DESC, correlativo DESC`,
@@ -52,7 +52,7 @@ func (r *ResumenRepository) List(ctx context.Context, empresaID string) ([]domai
 
 func (r *ResumenRepository) GetByID(ctx context.Context, empresaID, id string) (*domain.ResumenDiario, error) {
 	resumen, err := scanResumenHeader(r.pool.QueryRow(ctx, `
-		SELECT id, empresa_id, fecha, correlativo, estado, ticket, creado_en
+		SELECT id, empresa_id, fecha, correlativo, estado, ticket, generado, sunat_codigo, sunat_mensaje, creado_en
 		FROM resumenes_diarios
 		WHERE id = $1 AND empresa_id = $2`,
 		id, empresaID,
@@ -85,7 +85,7 @@ func (r *ResumenRepository) BoletasInformables(
 		FROM comprobantes c
 		WHERE c.empresa_id = $1
 		  AND c.tipo = 'boleta'
-		  AND c.creado_en::date = $2::date
+		  AND (c.creado_en AT TIME ZONE 'America/Lima')::date = $2::date
 		  AND c.estado IN ('ACEPTADO', 'PENDIENTE', 'ENVIADO', 'PENDIENTE_BAJA')
 		  AND NOT EXISTS (
 		    SELECT 1
@@ -121,7 +121,7 @@ func (r *ResumenRepository) NextCorrelativo(
 	ctx context.Context,
 	transaction ports.Tx,
 	empresaID string,
-	fecha time.Time,
+	_ time.Time,
 ) (int, error) {
 	tx, err := unwrapTx(transaction)
 	if err != nil {
@@ -131,8 +131,9 @@ func (r *ResumenRepository) NextCorrelativo(
 	err = tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(correlativo), 0) + 1
 		FROM resumenes_diarios
-		WHERE empresa_id = $1 AND fecha = $2::date`,
-		empresaID, fecha,
+		WHERE empresa_id = $1
+		  AND generado = (now() AT TIME ZONE 'America/Lima')::date`,
+		empresaID,
 	).Scan(&next)
 	if err != nil {
 		return 0, fmt.Errorf("correlativo resumen: %w", err)
@@ -169,39 +170,52 @@ func (r *ResumenRepository) Insert(ctx context.Context, transaction ports.Tx, re
 func (r *ResumenRepository) GetWorkerData(
 	ctx context.Context,
 	resumenID string,
-) (domain.EstadoResumen, []ports.ResumenWorkerItem, error) {
-	var estado string
-	err := r.pool.QueryRow(ctx, `
-		SELECT estado FROM resumenes_diarios WHERE id = $1`, resumenID,
-	).Scan(&estado)
+) (*domain.ResumenDiario, []ports.ResumenWorkerItem, error) {
+	resumen, err := scanResumenHeader(r.pool.QueryRow(ctx, `
+		SELECT id, empresa_id, fecha, correlativo, estado, ticket, generado, sunat_codigo, sunat_mensaje, creado_en
+		FROM resumenes_diarios WHERE id = $1`, resumenID,
+	))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil, fmt.Errorf("resumen %q no encontrado", resumenID)
+		return nil, nil, fmt.Errorf("resumen %q no encontrado", resumenID)
 	}
 	if err != nil {
-		return "", nil, fmt.Errorf("estado resumen worker: %w", err)
+		return nil, nil, fmt.Errorf("resumen worker: %w", err)
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT comprobante_id, anulado
-		FROM resumen_comprobantes
-		WHERE resumen_id = $1`,
+		SELECT rc.comprobante_id, rc.anulado
+		FROM resumen_comprobantes rc
+		JOIN comprobantes c ON c.id = rc.comprobante_id
+		WHERE rc.resumen_id = $1
+		ORDER BY c.serie, c.numero`,
 		resumenID,
 	)
 	if err != nil {
-		return "", nil, fmt.Errorf("items resumen worker: %w", err)
+		return nil, nil, fmt.Errorf("items resumen worker: %w", err)
 	}
 	defer rows.Close()
 	var items []ports.ResumenWorkerItem
 	for rows.Next() {
 		var item ports.ResumenWorkerItem
 		if err := rows.Scan(&item.ComprobanteID, &item.Anulado); err != nil {
-			return "", nil, fmt.Errorf("leer item resumen worker: %w", err)
+			return nil, nil, fmt.Errorf("leer item resumen worker: %w", err)
 		}
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
-		return "", nil, fmt.Errorf("recorrer items resumen worker: %w", err)
+		return nil, nil, fmt.Errorf("recorrer items resumen worker: %w", err)
 	}
-	return domain.EstadoResumen(estado), items, nil
+	return &resumen, items, nil
+}
+
+func (r *ResumenRepository) GuardarRespuesta(ctx context.Context, resumenID, codigo, mensaje string) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE resumenes_diarios SET sunat_codigo = $2, sunat_mensaje = $3 WHERE id = $1`,
+		resumenID, codigo, mensaje,
+	)
+	if err != nil {
+		return fmt.Errorf("guardar respuesta resumen: %w", err)
+	}
+	return nil
 }
 
 func (r *ResumenRepository) UpdateEstado(
@@ -279,7 +293,8 @@ func scanResumenHeader(s resumenHeaderScanner) (domain.ResumenDiario, error) {
 	var estado string
 	if err := s.Scan(
 		&resumen.ID, &resumen.EmpresaID, &resumen.Fecha, &resumen.Correlativo,
-		&estado, &resumen.Ticket, &resumen.CreadoEn,
+		&estado, &resumen.Ticket, &resumen.Generado,
+		&resumen.SunatCodigo, &resumen.SunatMensaje, &resumen.CreadoEn,
 	); err != nil {
 		return domain.ResumenDiario{}, err
 	}
