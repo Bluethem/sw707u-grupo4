@@ -3,16 +3,13 @@ package domain
 import "time"
 
 type EmpresaResumen struct {
-	ID           string `json:"id"`
-	RUC          string `json:"ruc"`
-	RazonSocial  string `json:"razon_social"`
-	Activa       bool   `json:"activa"`
-	Usuarios     int64  `json:"usuarios"`
-	Comprobantes int64  `json:"comprobantes"`
-	// MaxCajeros nil = sin límite.
-	MaxCajeros     *int      `json:"max_cajeros"`
-	CajerosActivos int64     `json:"cajeros_activos"`
-	CreadoEn       time.Time `json:"creado_en"`
+	ID           string    `json:"id"`
+	RUC          string    `json:"ruc"`
+	RazonSocial  string    `json:"razon_social"`
+	Activa       bool      `json:"activa"`
+	Usuarios     int64     `json:"usuarios"`
+	Comprobantes int64     `json:"comprobantes"`
+	CreadoEn     time.Time `json:"creado_en"`
 }
 
 type UsuarioResumen struct {

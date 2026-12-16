@@ -62,26 +62,6 @@ export function EmpresasPlataformaPanel() {
     }
   }
 
-  async function fijarLimite(empresa: EmpresaResumen, valor: string) {
-    const max = valor.trim() === "" ? 0 : Number(valor);
-    if (!Number.isInteger(max) || max < 0) {
-      setError("El límite de cajeros es un número entero (0 = sin límite)");
-      return;
-    }
-    if (max === (empresa.max_cajeros ?? 0)) return;
-    setCambiando(empresa.id);
-    setError(undefined);
-    try {
-      await apiFetch(`/api/v1/plataforma/empresas/${empresa.id}`, { method: "PATCH", body: { max_cajeros: max } });
-      void load();
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "No se pudo cambiar el límite de cajeros");
-      void load();
-    } finally {
-      setCambiando(null);
-    }
-  }
-
   const visibles = items.filter((e) => {
     const term = q.trim().toLowerCase();
     return !term || e.razon_social.toLowerCase().includes(term) || e.ruc.includes(term);
@@ -101,9 +81,7 @@ export function EmpresasPlataformaPanel() {
           Empresas
         </h1>
         <p style={{ margin: "4px 0 0", color: "var(--color-warm-gray)" }}>
-          Tenants registrados. Solo metadatos y estado; sin acceso a productos ni comprobantes. El límite de
-          cajeros fija cuántos cajeros activos puede tener cada empresa (vacío o 0 = sin límite); los usuarios
-          los administra la propia empresa.
+          Tenants registrados. Solo metadatos y estado; sin acceso a productos ni comprobantes.
         </p>
       </div>
 
@@ -129,7 +107,6 @@ export function EmpresasPlataformaPanel() {
                   <th style={thStyle}>RUC</th>
                   <th style={thStyle}>Razón social</th>
                   <th style={thStyle}>Usuarios</th>
-                  <th style={thStyle}>Cajeros activos / límite</th>
                   <th style={thStyle}>Comprobantes</th>
                   <th style={thStyle}>Creada</th>
                   <th style={thStyle}>Estado</th>
@@ -144,40 +121,6 @@ export function EmpresasPlataformaPanel() {
                     </td>
                     <td style={tdStyle}>{empresa.razon_social}</td>
                     <td style={tdStyle}>{empresa.usuarios}</td>
-                    <td style={tdStyle}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <span
-                          style={{
-                            color:
-                              empresa.max_cajeros !== null && empresa.cajeros_activos >= empresa.max_cajeros
-                                ? "var(--color-error-text)"
-                                : undefined,
-                          }}
-                        >
-                          {empresa.cajeros_activos} /
-                        </span>
-                        <input
-                          key={`${empresa.id}-${empresa.max_cajeros ?? 0}`}
-                          type="number"
-                          min={0}
-                          aria-label={`Límite de cajeros de ${empresa.razon_social}`}
-                          defaultValue={empresa.max_cajeros ?? ""}
-                          placeholder="sin límite"
-                          disabled={cambiando === empresa.id}
-                          style={{
-                            width: 90,
-                            padding: "4px 6px",
-                            border: "1px solid var(--color-stone-border)",
-                            borderRadius: 6,
-                            font: "inherit",
-                          }}
-                          onBlur={(e) => void fijarLimite(empresa, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                          }}
-                        />
-                      </div>
-                    </td>
                     <td style={tdStyle}>{empresa.comprobantes}</td>
                     <td style={tdStyle}>{fecha(empresa.creado_en)}</td>
                     <td style={tdStyle}>

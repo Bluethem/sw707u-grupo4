@@ -95,9 +95,6 @@ func Generar(c *domain.Comprobante, emisorRUC, emisorRazon string) ([]byte, erro
 	if err := validar(c, emisorRUC, emisorRazon); err != nil {
 		return nil, err
 	}
-	if c.Tipo == domain.TipoNotaCredito {
-		return generarNotaCredito(c, emisorRUC, emisorRazon)
-	}
 	cliScheme, cliNumero, cliNombre := datosCliente(c.Cliente)
 	if c.Tipo == domain.TipoFactura && cliScheme != "6" {
 		return nil, fmt.Errorf("ubl: una factura requiere cliente con RUC")
@@ -122,65 +119,42 @@ func Generar(c *domain.Comprobante, emisorRUC, emisorRazon string) ([]byte, erro
 		TipoOperacionVentaInterna, typeCode)
 	fmt.Fprintf(&b, `<cbc:DocumentCurrencyCode listID="ISO 4217 Alpha" listName="Currency" listAgencyName="United Nations Economic Commission for Europe">%s</cbc:DocumentCurrencyCode>`, Moneda)
 
-	writeFirmaYPartes(&b, emisorRUC, emisorRazon, cliScheme, cliNumero, cliNombre)
+	// Referencia a la firma digital (obligatoria para SUNAT).
+	b.WriteString(`<cac:Signature>`)
+	fmt.Fprintf(&b, `<cbc:ID>%s</cbc:ID>`, esc(emisorRUC))
+	b.WriteString(`<cac:SignatoryParty><cac:PartyIdentification>`)
+	fmt.Fprintf(&b, `<cbc:ID>%s</cbc:ID>`, esc(emisorRUC))
+	b.WriteString(`</cac:PartyIdentification><cac:PartyName>`)
+	fmt.Fprintf(&b, `<cbc:Name>%s</cbc:Name>`, esc(emisorRazon))
+	b.WriteString(`</cac:PartyName></cac:SignatoryParty>`)
+	b.WriteString(`<cac:DigitalSignatureAttachment><cac:ExternalReference>`)
+	fmt.Fprintf(&b, `<cbc:URI>#%s</cbc:URI>`, SignatureID)
+	b.WriteString(`</cac:ExternalReference></cac:DigitalSignatureAttachment></cac:Signature>`)
+
+	// Emisor.
+	b.WriteString(`<cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification>`)
+	writeDocumentoIdentidad(&b, "6", emisorRUC)
+	b.WriteString(`</cac:PartyIdentification><cac:PartyName>`)
+	fmt.Fprintf(&b, `<cbc:Name>%s</cbc:Name>`, esc(emisorRazon))
+	b.WriteString(`</cac:PartyName><cac:PartyLegalEntity>`)
+	fmt.Fprintf(&b, `<cbc:RegistrationName>%s</cbc:RegistrationName>`, esc(emisorRazon))
+	b.WriteString(`<cac:RegistrationAddress>`)
+	fmt.Fprintf(&b, `<cbc:AddressTypeCode listAgencyName="PE:SUNAT" listName="Establecimientos anexos">%s</cbc:AddressTypeCode>`, CodigoEstablecimiento)
+	b.WriteString(`</cac:RegistrationAddress>`)
+	b.WriteString(`</cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>`)
+
+	// Adquirente (siempre presente; "clientes varios" si la boleta no lo identifica).
+	b.WriteString(`<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification>`)
+	writeDocumentoIdentidad(&b, cliScheme, cliNumero)
+	b.WriteString(`</cac:PartyIdentification><cac:PartyLegalEntity>`)
+	fmt.Fprintf(&b, `<cbc:RegistrationName>%s</cbc:RegistrationName>`, esc(cliNombre))
+	b.WriteString(`</cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>`)
 
 	// Forma de pago: obligatoria en facturas. Solo se emite al contado.
 	if c.Tipo == domain.TipoFactura {
 		b.WriteString(`<cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Contado</cbc:PaymentMeansID></cac:PaymentTerms>`)
 	}
 
-	writeTaxTotal(&b, c)
-
-	// Totales monetarios (en el XSD va antes de InvoiceLine).
-	b.WriteString(`<cac:LegalMonetaryTotal>`)
-	fmt.Fprintf(&b, `<cbc:LineExtensionAmount currencyID="%s">%s</cbc:LineExtensionAmount>`, Moneda, dec(c.ValorVenta))
-	fmt.Fprintf(&b, `<cbc:TaxInclusiveAmount currencyID="%s">%s</cbc:TaxInclusiveAmount>`, Moneda, dec(c.Total))
-	fmt.Fprintf(&b, `<cbc:PayableAmount currencyID="%s">%s</cbc:PayableAmount>`, Moneda, dec(c.Total))
-	b.WriteString(`</cac:LegalMonetaryTotal>`)
-
-	for i, l := range c.Lineas {
-		writeLinea(&b, i+1, l, "InvoiceLine", "InvoicedQuantity")
-	}
-
-	b.WriteString(`</Invoice>`)
-	return b.Bytes(), nil
-}
-
-func writeFirmaYPartes(b *bytes.Buffer, emisorRUC, emisorRazon, cliScheme, cliNumero, cliNombre string) {
-	// Referencia a la firma digital (obligatoria para SUNAT).
-	b.WriteString(`<cac:Signature>`)
-	fmt.Fprintf(b, `<cbc:ID>%s</cbc:ID>`, esc(emisorRUC))
-	b.WriteString(`<cac:SignatoryParty><cac:PartyIdentification>`)
-	fmt.Fprintf(b, `<cbc:ID>%s</cbc:ID>`, esc(emisorRUC))
-	b.WriteString(`</cac:PartyIdentification><cac:PartyName>`)
-	fmt.Fprintf(b, `<cbc:Name>%s</cbc:Name>`, esc(emisorRazon))
-	b.WriteString(`</cac:PartyName></cac:SignatoryParty>`)
-	b.WriteString(`<cac:DigitalSignatureAttachment><cac:ExternalReference>`)
-	fmt.Fprintf(b, `<cbc:URI>#%s</cbc:URI>`, SignatureID)
-	b.WriteString(`</cac:ExternalReference></cac:DigitalSignatureAttachment></cac:Signature>`)
-
-	// Emisor.
-	b.WriteString(`<cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification>`)
-	writeDocumentoIdentidad(b, "6", emisorRUC)
-	b.WriteString(`</cac:PartyIdentification><cac:PartyName>`)
-	fmt.Fprintf(b, `<cbc:Name>%s</cbc:Name>`, esc(emisorRazon))
-	b.WriteString(`</cac:PartyName><cac:PartyLegalEntity>`)
-	fmt.Fprintf(b, `<cbc:RegistrationName>%s</cbc:RegistrationName>`, esc(emisorRazon))
-	b.WriteString(`<cac:RegistrationAddress>`)
-	fmt.Fprintf(b, `<cbc:AddressTypeCode listAgencyName="PE:SUNAT" listName="Establecimientos anexos">%s</cbc:AddressTypeCode>`, CodigoEstablecimiento)
-	b.WriteString(`</cac:RegistrationAddress>`)
-	b.WriteString(`</cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>`)
-
-	// Adquirente (siempre presente; "clientes varios" si la boleta no lo identifica).
-	b.WriteString(`<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification>`)
-	writeDocumentoIdentidad(b, cliScheme, cliNumero)
-	b.WriteString(`</cac:PartyIdentification><cac:PartyLegalEntity>`)
-	fmt.Fprintf(b, `<cbc:RegistrationName>%s</cbc:RegistrationName>`, esc(cliNombre))
-	b.WriteString(`</cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>`)
-
-}
-
-func writeTaxTotal(b *bytes.Buffer, c *domain.Comprobante) {
 	// Totales de impuestos del documento, agrupados por afectación.
 	type subtotal struct{ base, impuesto decimal.Decimal }
 	porAfectacion := map[domain.Afectacion]*subtotal{}
@@ -194,7 +168,7 @@ func writeTaxTotal(b *bytes.Buffer, c *domain.Comprobante) {
 		s.impuesto = s.impuesto.Add(l.IGV)
 	}
 	b.WriteString(`<cac:TaxTotal>`)
-	fmt.Fprintf(b, `<cbc:TaxAmount currencyID="%s">%s</cbc:TaxAmount>`, Moneda, dec(c.IGV))
+	fmt.Fprintf(&b, `<cbc:TaxAmount currencyID="%s">%s</cbc:TaxAmount>`, Moneda, dec(c.IGV))
 	for _, af := range ordenTributos {
 		s := porAfectacion[af]
 		if s == nil {
@@ -202,20 +176,33 @@ func writeTaxTotal(b *bytes.Buffer, c *domain.Comprobante) {
 		}
 		t := tributos[af]
 		b.WriteString(`<cac:TaxSubtotal>`)
-		fmt.Fprintf(b, `<cbc:TaxableAmount currencyID="%s">%s</cbc:TaxableAmount>`, Moneda, dec(s.base))
-		fmt.Fprintf(b, `<cbc:TaxAmount currencyID="%s">%s</cbc:TaxAmount>`, Moneda, dec(s.impuesto))
+		fmt.Fprintf(&b, `<cbc:TaxableAmount currencyID="%s">%s</cbc:TaxableAmount>`, Moneda, dec(s.base))
+		fmt.Fprintf(&b, `<cbc:TaxAmount currencyID="%s">%s</cbc:TaxAmount>`, Moneda, dec(s.impuesto))
 		b.WriteString(`<cac:TaxCategory>`)
-		fmt.Fprintf(b, `<cbc:ID schemeID="UN/ECE 5305" schemeName="Tax Category Identifier" schemeAgencyName="United Nations Economic Commission for Europe">%s</cbc:ID>`, t.Categoria)
-		writeTaxScheme(b, t)
+		fmt.Fprintf(&b, `<cbc:ID schemeID="UN/ECE 5305" schemeName="Tax Category Identifier" schemeAgencyName="United Nations Economic Commission for Europe">%s</cbc:ID>`, t.Categoria)
+		writeTaxScheme(&b, t)
 		b.WriteString(`</cac:TaxCategory></cac:TaxSubtotal>`)
 	}
 	b.WriteString(`</cac:TaxTotal>`)
 
+	// Totales monetarios (en el XSD va antes de InvoiceLine).
+	b.WriteString(`<cac:LegalMonetaryTotal>`)
+	fmt.Fprintf(&b, `<cbc:LineExtensionAmount currencyID="%s">%s</cbc:LineExtensionAmount>`, Moneda, dec(c.ValorVenta))
+	fmt.Fprintf(&b, `<cbc:TaxInclusiveAmount currencyID="%s">%s</cbc:TaxInclusiveAmount>`, Moneda, dec(c.Total))
+	fmt.Fprintf(&b, `<cbc:PayableAmount currencyID="%s">%s</cbc:PayableAmount>`, Moneda, dec(c.Total))
+	b.WriteString(`</cac:LegalMonetaryTotal>`)
+
+	for i, l := range c.Lineas {
+		writeLinea(&b, i+1, l)
+	}
+
+	b.WriteString(`</Invoice>`)
+	return b.Bytes(), nil
 }
 
 // writeLinea escribe un cac:InvoiceLine en el orden del XSD:
 // ID, InvoicedQuantity, LineExtensionAmount, PricingReference, TaxTotal, Item, Price.
-func writeLinea(b *bytes.Buffer, n int, l domain.LineaComprobante, elemento, elementoCantidad string) {
+func writeLinea(b *bytes.Buffer, n int, l domain.LineaComprobante) {
 	t := tributos[l.Afectacion]
 	cantidad := decimal.NewFromInt(l.Cantidad)
 	unidad := strings.ToUpper(strings.TrimSpace(l.Unidad))
@@ -236,10 +223,10 @@ func writeLinea(b *bytes.Buffer, n int, l domain.LineaComprobante, elemento, ele
 		porcentaje = domain.TasaIGV.Mul(decimal.NewFromInt(100))
 	}
 
-	fmt.Fprintf(b, `<cac:%s>`, elemento)
+	b.WriteString(`<cac:InvoiceLine>`)
 	fmt.Fprintf(b, `<cbc:ID>%d</cbc:ID>`, n)
-	fmt.Fprintf(b, `<cbc:%s unitCode="%s" unitCodeListID="UN/ECE rec 20" unitCodeListAgencyName="United Nations Economic Commission for Europe">%d</cbc:%s>`,
-		elementoCantidad, esc(unidad), l.Cantidad, elementoCantidad)
+	fmt.Fprintf(b, `<cbc:InvoicedQuantity unitCode="%s" unitCodeListID="UN/ECE rec 20" unitCodeListAgencyName="United Nations Economic Commission for Europe">%d</cbc:InvoicedQuantity>`,
+		esc(unidad), l.Cantidad)
 	fmt.Fprintf(b, `<cbc:LineExtensionAmount currencyID="%s">%s</cbc:LineExtensionAmount>`, Moneda, dec(l.ValorVenta))
 
 	b.WriteString(`<cac:PricingReference><cac:AlternativeConditionPrice>`)
@@ -269,7 +256,7 @@ func writeLinea(b *bytes.Buffer, n int, l domain.LineaComprobante, elemento, ele
 	b.WriteString(`<cac:Price>`)
 	fmt.Fprintf(b, `<cbc:PriceAmount currencyID="%s">%s</cbc:PriceAmount>`, Moneda, precio(valorUnitario))
 	b.WriteString(`</cac:Price>`)
-	fmt.Fprintf(b, `</cac:%s>`, elemento)
+	b.WriteString(`</cac:InvoiceLine>`)
 }
 
 func writeTaxScheme(b *bytes.Buffer, t tributo) {
@@ -290,7 +277,7 @@ func validar(c *domain.Comprobante, emisorRUC, emisorRazon string) error {
 	if c == nil {
 		return fmt.Errorf("ubl: comprobante nil")
 	}
-	if c.Tipo != domain.TipoFactura && c.Tipo != domain.TipoBoleta && c.Tipo != domain.TipoNotaCredito {
+	if c.Tipo != domain.TipoFactura && c.Tipo != domain.TipoBoleta {
 		return fmt.Errorf("ubl: tipo de comprobante invalido %q", c.Tipo)
 	}
 	if strings.TrimSpace(c.Serie) == "" || c.Numero <= 0 {

@@ -129,23 +129,6 @@ func (s *Service) NotificarRechazo(ctx context.Context, solicitud SolicitudNotif
 	})
 }
 
-// EnviarVerificacionSolicitud manda al solicitante el enlace para confirmar
-// su correo. La solicitud no llega a los superadmins hasta que lo confirme.
-func (s *Service) EnviarVerificacionSolicitud(ctx context.Context, solicitud SolicitudNotificacion, token string, vigencia time.Duration) error {
-	htmlBody, text := VerificacionCorreoEmail(solicitud.AdminNombre, solicitud.RazonSocial,
-		URLVerificacion(s.FrontendURL, token), int(vigencia.Hours()))
-	return s.Outbox.Enqueue(ctx, Mensaje{
-		ID: s.newID(), To: solicitud.AdminEmail, Subject: AsuntoVerificacionCorreo,
-		HTML: htmlBody, Text: text,
-		IdempotencyKey: "solicitud-verificacion/" + solicitud.ID,
-	})
-}
-
-// URLVerificacion es la página del frontend que confirma el correo.
-func URLVerificacion(frontendURL, token string) string {
-	return strings.TrimRight(frontendURL, "/") + "/verificar-correo/" + token
-}
-
 type SolicitudDesarrolladorNotificacion struct {
 	ID            string
 	EmpresaNombre string

@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/alicebob/miniredis/v2"
 )
@@ -27,20 +26,6 @@ func main() {
 		log.Fatalf("devredis: %v", err)
 	}
 	log.Printf("devredis escuchando en %s (en memoria, solo desarrollo)", s.Addr())
-
-	// miniredis no hace correr los TTL por sí solo: sin esto las claves con
-	// expiración (límites por minuto, sesiones) nunca vencen y el límite de
-	// solicitudes queda bloqueado para siempre.
-	go func() {
-		const paso = 250 * time.Millisecond
-		previo := time.Now()
-		for range time.Tick(paso) {
-			ahora := time.Now()
-			s.SetTime(ahora)
-			s.FastForward(ahora.Sub(previo))
-			previo = ahora
-		}
-	}()
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)

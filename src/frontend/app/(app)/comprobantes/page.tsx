@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, isBadgeStatus } from "@/components/ui/Badge";
 import { ApiError, apiFetch } from "@/lib/api";
-import { TIPO_COMPROBANTE_LABEL, type ComprobanteItem, type Paginated, type TipoComprobante } from "@/lib/caja-types";
+import type { ComprobanteItem, Paginated, TipoComprobante } from "@/lib/caja-types";
 import { formatMoneyDecimal } from "@/lib/money";
 
 const cardSurface: React.CSSProperties = {
@@ -202,7 +202,6 @@ export default function ComprobantesPage() {
                 <option value="">Todos</option>
                 <option value="boleta">Boleta</option>
                 <option value="factura">Factura</option>
-                <option value="nota_credito">Nota de crédito</option>
               </select>
             </label>
             <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "12px" }}>
@@ -286,9 +285,9 @@ export default function ComprobantesPage() {
                       <td style={tdStyle}>
                         <Link
                           href={`/comprobantes/${row.id}`}
-                          style={{ color: "var(--color-cyan-edge)" }}
+                          style={{ color: "var(--color-cyan-edge)", textTransform: "capitalize" }}
                         >
-                          {TIPO_COMPROBANTE_LABEL[row.tipo] ?? row.tipo}
+                          {row.tipo}
                         </Link>
                       </td>
                       <td style={tdStyle}>

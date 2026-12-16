@@ -7,9 +7,17 @@ import { ApiError, apiFetch } from "@/lib/api";
 import {
   AFECTACIONES_IGV,
   UNIDADES_SUNAT,
-  type CatalogosHabilitados,
   type ConfigCatalogo,
 } from "@/lib/catalogo-config";
+
+const UNIT_HINTS: Record<string, string> = {
+  NIU: "Unidad",
+  ZZ: "Servicio",
+  KGM: "Kilogramo",
+  LTR: "Litro",
+  MTR: "Metro",
+  BX: "Caja",
+};
 
 const sectionTitle: React.CSSProperties = {
   margin: "0 0 var(--spacing-12)",
@@ -74,13 +82,12 @@ function validateForm(input: {
     }
   }
   const filas = Number(input.cargaMaxFilas);
-  // Los topes los fija la plataforma; el servidor los valida.
-  if (!Number.isInteger(filas) || filas < 1) {
-    return "Máximo de filas debe ser un entero mayor que 0";
+  if (!Number.isInteger(filas) || filas < 1 || filas > 2000) {
+    return "Máximo de filas debe estar entre 1 y 2000";
   }
   const mb = Number(input.cargaMaxMB);
-  if (!Number.isInteger(mb) || mb < 1) {
-    return "Tamaño máximo debe ser un entero mayor que 0";
+  if (!Number.isInteger(mb) || mb < 1 || mb > 20) {
+    return "Tamaño máximo debe estar entre 1 y 20 MB";
   }
   if (input.unidades.length === 0) {
     return "Selecciona al menos una unidad";
@@ -105,7 +112,6 @@ export function ConfigCatalogoAdmin() {
   const [cargaMaxMB, setCargaMaxMB] = useState("");
   const [unidades, setUnidades] = useState<string[]>([]);
   const [afectaciones, setAfectaciones] = useState<string[]>([]);
-  const [catalogos, setCatalogos] = useState<CatalogosHabilitados | null>(null);
 
   const formSetters = {
     setPrecioMinimo,
@@ -120,11 +126,7 @@ export function ConfigCatalogoAdmin() {
     setLoading(true);
     setError(undefined);
     try {
-      const [data, habilitados] = await Promise.all([
-        apiFetch<ConfigCatalogo>("/api/v1/configuracion/catalogo"),
-        apiFetch<CatalogosHabilitados>("/api/v1/catalogos-sunat").catch(() => null),
-      ]);
-      setCatalogos(habilitados);
+      const data = await apiFetch<ConfigCatalogo>("/api/v1/configuracion/catalogo");
       setCfg(data);
       applyConfigToForm(data, formSetters);
     } catch (e) {
@@ -282,7 +284,7 @@ export function ConfigCatalogoAdmin() {
                     label="Máximo de filas"
                     type="number"
                     min="1"
-                   
+                    max="2000"
                     value={cargaMaxFilas}
                     onChange={(e) => setCargaMaxFilas(e.target.value)}
                     required
@@ -293,6 +295,7 @@ export function ConfigCatalogoAdmin() {
                     label="Tamaño máximo (MB)"
                     type="number"
                     min="1"
+                    max="20"
                     value={cargaMaxMB}
                     onChange={(e) => setCargaMaxMB(e.target.value)}
                     required
@@ -308,18 +311,11 @@ export function ConfigCatalogoAdmin() {
               }}
             >
               <h2 style={sectionTitle}>Unidades de medida permitidas</h2>
-              <p style={{ margin: "0 0 var(--spacing-8)", color: "var(--color-warm-gray)", fontSize: 13 }}>
-                Catálogo 03 de SUNAT. Solo aparecen las unidades que habilita la plataforma; si necesitas otra,
-                pídela al administrador de FlowFacture.
-              </p>
               <ChipRow
-                options={catalogos ? catalogos.unidades.map((u) => u.valor) : UNIDADES_SUNAT}
+                options={UNIDADES_SUNAT}
                 selected={unidades}
                 onToggle={toggleUnidad}
-                labelize={(u) => {
-                  const d = catalogos?.unidades.find((x) => x.valor === u)?.descripcion;
-                  return d ? `${u} · ${d}` : u;
-                }}
+                labelize={(u) => (UNIT_HINTS[u] ? `${u} · ${UNIT_HINTS[u]}` : u)}
                 emptyLabel="Selecciona al menos una unidad"
               />
             </div>
@@ -331,17 +327,11 @@ export function ConfigCatalogoAdmin() {
               }}
             >
               <h2 style={sectionTitle}>Afectaciones IGV permitidas</h2>
-              <p style={{ margin: "0 0 var(--spacing-8)", color: "var(--color-warm-gray)", fontSize: 13 }}>
-                Catálogo 07 de SUNAT, entre los tipos que habilita la plataforma.
-              </p>
               <ChipRow
-                options={catalogos ? catalogos.afectaciones.map((a) => a.valor) : AFECTACIONES_IGV}
+                options={AFECTACIONES_IGV}
                 selected={afectaciones}
                 onToggle={toggleAfectacion}
-                labelize={(a) => {
-                  const item = catalogos?.afectaciones.find((x) => x.valor === a);
-                  return item ? `${item.codigo} · ${item.descripcion}` : a.charAt(0).toUpperCase() + a.slice(1);
-                }}
+                labelize={(a) => a.charAt(0).toUpperCase() + a.slice(1)}
                 emptyLabel="Selecciona al menos una afectación"
               />
             </div>

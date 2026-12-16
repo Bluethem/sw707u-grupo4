@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres"
 	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/domain"
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
@@ -230,85 +229,7 @@ func (a *API) obtenerComprobante(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "comprobante no encontrado")
 		return
 	}
-	resp := comprobanteResponse(comprobante)
-	// Notas de crédito que lo modifican y lo ya acreditado por línea (para
-	// ofrecer solo lo que falta devolver).
-	if q, ok := a.query.(*postgres.ComprobanteQuery); ok && comprobante.Tipo != domain.TipoNotaCredito {
-		notas, err := q.NotasCreditoDe(r.Context(), user.EmpresaID, comprobante.ID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "error interno")
-			return
-		}
-		lista := make([]map[string]any, 0, len(notas))
-		acreditado := map[int64]int64{}
-		for _, n := range notas {
-			lista = append(lista, map[string]any{"id": n.ID, "serie": n.Serie, "numero": n.Numero,
-				"estado": n.Estado, "motivo": n.Motivo, "total": n.Total})
-		}
-		if len(notas) > 0 {
-			if acreditado, err = q.AcreditadoPorLinea(r.Context(), comprobante.ID); err != nil {
-				writeError(w, http.StatusInternalServerError, "error interno")
-				return
-			}
-		}
-		resp["notas_credito"] = lista
-		if lineas, ok := resp["lineas"].([]map[string]any); ok {
-			for i, l := range comprobante.Lineas {
-				lineas[i]["acreditado"] = acreditado[l.ID]
-			}
-		}
-	}
-	writeJSON(w, http.StatusOK, resp)
-}
-
-// POST /api/v1/comprobantes/{id}/nota-credito
-func (a *API) emitirNotaCredito(w http.ResponseWriter, r *http.Request) {
-	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	if key == "" {
-		writeError(w, http.StatusBadRequest, "Idempotency-Key requerido")
-		return
-	}
-	var in struct {
-		Motivo   string `json:"motivo"`
-		Sustento string `json:"sustento"`
-		Lineas   []struct {
-			LineaID  int64 `json:"linea_id"`
-			Cantidad int64 `json:"cantidad"`
-		} `json:"lineas"`
-	}
-	if !decodeJSON(w, r, &in) {
-		return
-	}
-	if a.emisor == nil || a.catalogos == nil {
-		writeError(w, http.StatusInternalServerError, "error interno")
-		return
-	}
-	motivo := strings.TrimSpace(in.Motivo)
-	if _, ok, err := a.catalogos.MotivoNCHabilitado(r.Context(), motivo); err != nil {
-		writeError(w, http.StatusInternalServerError, "error interno")
-		return
-	} else if !ok {
-		writeError(w, http.StatusBadRequest, "motivo de nota de crédito no habilitado")
-		return
-	}
-	user, _ := platformauth.UserFromContext(r.Context())
-	cmd := factapp.NotaCreditoComando{
-		EmpresaID: user.EmpresaID, ComprobanteID: r.PathValue("id"), Motivo: motivo,
-		Sustento: in.Sustento, IdempotencyKey: key,
-	}
-	for _, l := range in.Lineas {
-		cmd.Lineas = append(cmd.Lineas, factapp.NotaCreditoLinea{LineaID: l.LineaID, Cantidad: l.Cantidad})
-	}
-	nota, created, err := a.emisor.EmitirNotaCredito(r.Context(), cmd)
-	if err != nil {
-		writeFacturacionError(w, err)
-		return
-	}
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
-	}
-	writeJSON(w, status, comprobanteResponse(nota))
+	writeJSON(w, http.StatusOK, comprobanteResponse(comprobante))
 }
 
 func (a *API) reenviarComprobante(w http.ResponseWriter, r *http.Request) {
@@ -413,8 +334,7 @@ func listFilter(r *http.Request) (ports.ListFilter, error) {
 			return filtro, errors.New("offset invalido")
 		}
 	}
-	if filtro.Tipo != "" && filtro.Tipo != string(domain.TipoBoleta) && filtro.Tipo != string(domain.TipoFactura) &&
-		filtro.Tipo != string(domain.TipoNotaCredito) {
+	if filtro.Tipo != "" && filtro.Tipo != string(domain.TipoBoleta) && filtro.Tipo != string(domain.TipoFactura) {
 		return filtro, errors.New("tipo invalido")
 	}
 	if filtro.Estado != "" && !estadoValido(filtro.Estado) {
@@ -439,14 +359,7 @@ func comprobanteResponse(c *domain.Comprobante) map[string]any {
 		"id": c.ID, "tipo": c.Tipo, "serie": c.Serie, "numero": c.Numero,
 		"estado": c.Estado, "cliente": nil, "valor_venta": c.ValorVenta,
 		"igv": c.IGV, "total": c.Total, "idempotency_key": c.IdempotencyKey,
-		"baja_motivo": c.BajaMotivo, "creado_en": c.CreadoEn,
-		"sunat_codigo": c.SunatCodigo, "sunat_mensaje": c.SunatMensaje, "referencia": nil,
-	}
-	if ref := c.Referencia; ref != nil {
-		response["referencia"] = map[string]any{
-			"id": ref.ComprobanteID, "tipo": ref.Tipo, "serie": ref.Serie, "numero": ref.Numero,
-			"motivo": ref.Motivo, "sustento": ref.Sustento,
-		}
+		"baja_motivo": c.BajaMotivo,
 	}
 	if c.Cliente != nil {
 		response["cliente"] = map[string]string{
@@ -457,7 +370,7 @@ func comprobanteResponse(c *domain.Comprobante) map[string]any {
 	lineas := make([]map[string]any, 0, len(c.Lineas))
 	for _, linea := range c.Lineas {
 		lineas = append(lineas, map[string]any{
-			"id": linea.ID, "producto_id": linea.ProductoID, "codigo": linea.Codigo,
+			"producto_id": linea.ProductoID, "codigo": linea.Codigo,
 			"descripcion": linea.Descripcion, "unidad": linea.Unidad,
 			"cantidad":        linea.Cantidad,
 			"precio_unitario": linea.PrecioUnit, "afectacion": linea.Afectacion,
@@ -478,10 +391,6 @@ func writeFacturacionError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrMotivoBajaInvalido):
 		writeError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, domain.ErrFacturaNoPermitida):
-		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, domain.ErrNotaCreditoInvalida):
-		writeError(w, http.StatusConflict, strings.TrimPrefix(err.Error(), domain.ErrNotaCreditoInvalida.Error()+": "))
 	case errors.Is(err, domain.ErrResumenNoEncontrado):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, domain.ErrResumenSinBoletas):

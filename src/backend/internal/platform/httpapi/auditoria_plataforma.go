@@ -42,17 +42,6 @@ func (a *API) auditarPlataforma(
 			email = admin.Email
 		}
 	}
-	if email == "" && actor.EmpresaID != "" && a.usuarios != nil {
-		// Administrador de una empresa (p. ej. en Consulta RUC): se registra quién y de qué empresa.
-		if u, err := a.usuarios.Obtener(ctx, actor.EmpresaID, actor.ID); err == nil {
-			email = u.Email
-		}
-		if detalle == nil {
-			detalle = map[string]any{}
-		}
-		detalle["empresa_id"] = actor.EmpresaID
-		detalle["rol"] = actor.Rol
-	}
 	if err := a.auditoriaPlataforma.Registrar(ctx, plataformadomain.AuditoriaPlataforma{
 		ID: uuid.NewString(), ActorID: actor.ID, ActorEmail: email,
 		Accion: accion, Entidad: entidad, EntidadID: entidadID, Detalle: detalle,

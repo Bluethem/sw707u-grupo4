@@ -48,8 +48,8 @@ type DependenciaComprobante struct {
 }
 
 type ProductoAlta struct {
-	Producto     domain.Producto
-	StockInicial *int64
+	Producto      domain.Producto
+	StockInicial  *int64
 }
 
 type ProductoRepository interface {
@@ -67,12 +67,6 @@ type StockInventarioRepository interface {
 		context.Context, string, string, string, string, int64, string,
 	) (AjustarStockResult, error)
 	ListarMovimientos(context.Context, string, string, int, int) ([]domain.StockMovimiento, int, error)
-}
-
-// LimitesCatalogoRepository lo implementa el repositorio que conoce los
-// catálogos y parámetros de la plataforma.
-type LimitesCatalogoRepository interface {
-	Limites(ctx context.Context) (domain.LimitesCatalogo, error)
 }
 
 type ConfigCatalogoRepository interface {
@@ -185,15 +179,7 @@ func (s *Service) ActualizarConfigCatalogo(ctx context.Context, empresaID string
 		cfg.AfectacionesPermitidas = input.AfectacionesPermitidas
 	}
 
-	lim := domain.DefaultLimites()
-	if fuente, ok := s.configCatalogo.(LimitesCatalogoRepository); ok {
-		l, err := fuente.Limites(ctx)
-		if err != nil {
-			return domain.ConfigCatalogo{}, err
-		}
-		lim = l
-	}
-	if err := domain.ValidarConfigCatalogoCon(cfg, lim); err != nil {
+	if err := domain.ValidarConfigCatalogo(cfg); err != nil {
 		return domain.ConfigCatalogo{}, err
 	}
 	return s.configCatalogo.Upsert(ctx, cfg)

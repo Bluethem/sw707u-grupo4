@@ -23,9 +23,7 @@ func (r *PlataformaRepository) ListarEmpresas(ctx context.Context) ([]plataforma
 	rows, err := r.pool.Query(ctx, `
 		SELECT e.id, e.ruc, e.razon_social, e.activa, e.creado_en,
 		       (SELECT count(*) FROM usuarios u WHERE u.empresa_id = e.id) AS usuarios,
-		       (SELECT count(*) FROM comprobantes c WHERE c.empresa_id = e.id) AS comprobantes,
-		       e.max_cajeros,
-		       (SELECT count(*) FROM usuarios u WHERE u.empresa_id = e.id AND u.rol = 'cajero' AND u.activo)
+		       (SELECT count(*) FROM comprobantes c WHERE c.empresa_id = e.id) AS comprobantes
 		FROM empresas e
 		ORDER BY e.creado_en DESC`)
 	if err != nil {
@@ -35,8 +33,7 @@ func (r *PlataformaRepository) ListarEmpresas(ctx context.Context) ([]plataforma
 	out := make([]plataformadomain.EmpresaResumen, 0)
 	for rows.Next() {
 		var e plataformadomain.EmpresaResumen
-		if err := rows.Scan(&e.ID, &e.RUC, &e.RazonSocial, &e.Activa, &e.CreadoEn, &e.Usuarios, &e.Comprobantes,
-			&e.MaxCajeros, &e.CajerosActivos); err != nil {
+		if err := rows.Scan(&e.ID, &e.RUC, &e.RazonSocial, &e.Activa, &e.CreadoEn, &e.Usuarios, &e.Comprobantes); err != nil {
 			return nil, fmt.Errorf("leer empresa: %w", err)
 		}
 		out = append(out, e)

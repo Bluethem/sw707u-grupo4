@@ -8,22 +8,14 @@ import { Badge, isBadgeStatus } from "@/components/ui/Badge";
 import { useAuth } from "@/components/shell/AuthProvider";
 import { ApiError, apiFetch, getApiBaseUrl } from "@/lib/api";
 import { getToken } from "@/lib/auth";
-import { NotaCreditoModal } from "@/components/comprobantes/NotaCreditoModal";
-import { TIPO_COMPROBANTE_LABEL, type ComprobanteItem } from "@/lib/caja-types";
+import type { ComprobanteItem } from "@/lib/caja-types";
 import { formatMoneyDecimal } from "@/lib/money";
 
 function canReenviar(estado: string): boolean {
   return estado === "PENDIENTE" || estado === "ENVIADO";
 }
 
-function canNotaCredito(c: ComprobanteItem): boolean {
-  if (c.tipo !== "factura" && c.tipo !== "boleta") return false;
-  if (c.estado !== "ACEPTADO" && c.estado !== "OBSERVADO") return false;
-  return c.lineas.some((l) => l.cantidad - (l.acreditado ?? 0) > 0);
-}
-
-function canSolicitarBaja(tipo: string, estado: string, conNotas = false): boolean {
-  if (conNotas) return false;
+function canSolicitarBaja(tipo: string, estado: string): boolean {
   if (estado === "PENDIENTE_BAJA" || estado === "ANULADA") return false;
   if (tipo === "factura") return estado === "ACEPTADO";
   if (tipo === "boleta") {
@@ -74,7 +66,6 @@ export default function ComprobanteDetallePage() {
   const [downloadBusy, setDownloadBusy] = useState<"pdf" | "xml" | "cdr" | null>(null);
   const [cdrBlocked, setCdrBlocked] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
-  const [ncOpen, setNcOpen] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -258,9 +249,7 @@ export default function ComprobanteDetallePage() {
   }
 
   const showReenviar = isAdmin && comp ? canReenviar(comp.estado) : false;
-  const notasVigentes = (comp?.notas_credito ?? []).filter((n) => n.estado !== "RECHAZADO" && n.estado !== "ANULADA");
-  const showBaja = isAdmin && comp ? canSolicitarBaja(comp.tipo, comp.estado, notasVigentes.length > 0) : false;
-  const showNC = isAdmin && comp ? canNotaCredito(comp) : false;
+  const showBaja = isAdmin && comp ? canSolicitarBaja(comp.tipo, comp.estado) : false;
 
   return (
     <>
@@ -291,9 +280,10 @@ export default function ComprobanteDetallePage() {
                   fontSize: "var(--text-subheading)",
                   fontFamily: "var(--font-family-display)",
                   fontWeight: "var(--font-weight-regular)",
+                  textTransform: "capitalize",
                 }}
               >
-                {TIPO_COMPROBANTE_LABEL[comp.tipo] ?? comp.tipo} {comp.serie}-{comp.numero}
+                {comp.tipo} {comp.serie}-{comp.numero}
               </h1>
               {isBadgeStatus(comp.estado) ? (
                 <Badge status={comp.estado} />
@@ -361,7 +351,7 @@ export default function ComprobanteDetallePage() {
               ) : null}
             </div>
 
-            {showReenviar || showBaja || showNC ? (
+            {showReenviar || showBaja ? (
               <div
                 style={{
                   display: "flex",
@@ -393,11 +383,6 @@ export default function ComprobanteDetallePage() {
                       : comp.tipo === "factura"
                         ? "Dar de baja"
                         : "Solicitar baja"}
-                  </Button>
-                ) : null}
-                {showNC ? (
-                  <Button type="button" variant="ghost" disabled={actionBusy !== null} onClick={() => setNcOpen(true)}>
-                    Emitir nota de crédito
                   </Button>
                 ) : null}
                 <Button type="button" variant="ghost" disabled={actionBusy !== null} onClick={() => void reloadComprobante()}>
@@ -446,28 +431,6 @@ export default function ComprobanteDetallePage() {
                     {formatMoneyDecimal(comp.total)}
                   </dd>
                 </div>
-                {comp.referencia ? (
-                  <div style={{ gridColumn: "1 / -1" }}>
-                    <dt style={{ margin: 0, fontSize: "12px", color: "var(--color-warm-gray)" }}>Modifica a</dt>
-                    <dd style={{ margin: "4px 0 0" }}>
-                      <Link href={`/comprobantes/${comp.referencia.id}`} style={{ color: "var(--color-cyan-edge)" }}>
-                        {TIPO_COMPROBANTE_LABEL[comp.referencia.tipo] ?? comp.referencia.tipo} {comp.referencia.serie}-
-                        {comp.referencia.numero}
-                      </Link>{" "}
-                      · motivo {comp.referencia.motivo}: {comp.referencia.sustento}
-                    </dd>
-                  </div>
-                ) : null}
-                {comp.sunat_codigo || comp.sunat_mensaje ? (
-                  <div style={{ gridColumn: "1 / -1" }}>
-                    <dt style={{ margin: 0, fontSize: "12px", color: "var(--color-warm-gray)" }}>Respuesta de SUNAT</dt>
-                    <dd style={{ margin: "4px 0 0" }}>
-                      {comp.sunat_codigo ? <strong>Código {comp.sunat_codigo}</strong> : null}
-                      {comp.sunat_codigo && comp.sunat_mensaje ? " · " : null}
-                      {comp.sunat_mensaje}
-                    </dd>
-                  </div>
-                ) : null}
                 {comp.baja_motivo ? (
                   <div style={{ gridColumn: "1 / -1" }}>
                     <dt style={{ margin: 0, fontSize: "12px", color: "var(--color-warm-gray)" }}>Motivo de baja</dt>
@@ -476,38 +439,6 @@ export default function ComprobanteDetallePage() {
                 ) : null}
               </dl>
             </div>
-
-            {comp.notas_credito && comp.notas_credito.length > 0 ? (
-              <div style={{ ...cardSurface, marginBottom: "var(--spacing-16)" }}>
-                <h2 style={{ margin: "0 0 var(--spacing-12)", fontSize: "var(--text-body-lg)", fontWeight: "var(--font-weight-medium)" }}>
-                  Notas de crédito
-                </h2>
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  <thead>
-                    <tr>
-                      <th style={thStyle}>Número</th>
-                      <th style={thStyle}>Motivo</th>
-                      <th style={thStyle}>Estado</th>
-                      <th style={{ ...thStyle, textAlign: "right" }}>Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {comp.notas_credito.map((n) => (
-                      <tr key={n.id}>
-                        <td style={tdStyle}>
-                          <Link href={`/comprobantes/${n.id}`} style={{ color: "var(--color-cyan-edge)" }}>
-                            {n.serie}-{n.numero}
-                          </Link>
-                        </td>
-                        <td style={tdStyle}>{n.motivo}</td>
-                        <td style={tdStyle}>{isBadgeStatus(n.estado) ? <Badge status={n.estado} /> : n.estado}</td>
-                        <td style={{ ...tdStyle, textAlign: "right" }}>{formatMoneyDecimal(n.total)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
 
             <div style={{ ...cardSurface, overflowX: "auto" }}>
               <h2
@@ -527,7 +458,6 @@ export default function ComprobanteDetallePage() {
                     <tr>
                       <th style={thStyle}>Producto</th>
                       <th style={thStyle}>Cant.</th>
-                      {comp.notas_credito && comp.notas_credito.length > 0 ? <th style={thStyle}>Devuelto</th> : null}
                       <th style={{ ...thStyle, textAlign: "right" }}>P. unit.</th>
                       <th style={thStyle}>Afect.</th>
                       <th style={{ ...thStyle, textAlign: "right" }}>Total</th>
@@ -551,7 +481,6 @@ export default function ComprobanteDetallePage() {
                           )}
                         </td>
                         <td style={tdStyle}>{l.cantidad}</td>
-                        {comp.notas_credito && comp.notas_credito.length > 0 ? <td style={tdStyle}>{l.acreditado ?? 0}</td> : null}
                         <td style={{ ...tdStyle, textAlign: "right" }}>{formatMoneyDecimal(l.precio_unitario)}</td>
                         <td style={tdStyle}>{l.afectacion}</td>
                         <td style={{ ...tdStyle, textAlign: "right" }}>{formatMoneyDecimal(l.total)}</td>
@@ -561,15 +490,6 @@ export default function ComprobanteDetallePage() {
                 </table>
               )}
             </div>
-            <NotaCreditoModal
-              open={ncOpen}
-              comprobante={comp}
-              onClose={() => setNcOpen(false)}
-              onEmitida={(nota) => {
-                setNcOpen(false);
-                router.push(`/comprobantes/${nota.id}`);
-              }}
-            />
           </>
         ) : null}
     </>

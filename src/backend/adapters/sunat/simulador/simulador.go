@@ -314,11 +314,7 @@ func (s *Servidor) validar(xmlBytes []byte, n nombreArchivo, rucUsuario string) 
 	if id := texto(root, "ID"); normalizarID(id) != normalizarID(n.id()) {
 		return RechNumero
 	}
-	tipoDoc := texto(root, "InvoiceTypeCode")
-	if root.Tag == "CreditNote" {
-		tipoDoc = "07"
-	}
-	if tipoDoc != n.tipo {
+	if texto(root, "InvoiceTypeCode") != n.tipo {
 		return RechTipo
 	}
 	rucEmisor := texto(root, "AccountingSupplierParty", "Party", "PartyIdentification", "ID")

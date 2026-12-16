@@ -30,8 +30,7 @@ func (r *ComprobanteQuery) GetByComprobanteID(ctx context.Context, id string) (*
 	c, err := scanComprobante(r.pool.QueryRow(ctx, `
 		SELECT id, empresa_id, tipo, serie, numero, estado,
 		       cliente_tipo, cliente_numero, cliente_razon,
-		       valor_venta, igv, total, idempotency_key, baja_motivo, creado_en,
-		       COALESCE(ref_comprobante_id, ''), nc_motivo, nc_sustento, sunat_codigo, sunat_mensaje
+		       valor_venta, igv, total, idempotency_key, baja_motivo, creado_en
 		FROM comprobantes
 		WHERE id = $1`,
 		id,
@@ -71,8 +70,7 @@ func (r *ComprobanteQuery) GetByID(
 	c, err := scanComprobante(r.pool.QueryRow(ctx, `
 		SELECT id, empresa_id, tipo, serie, numero, estado,
 		       cliente_tipo, cliente_numero, cliente_razon,
-		       valor_venta, igv, total, idempotency_key, baja_motivo, creado_en,
-		       COALESCE(ref_comprobante_id, ''), nc_motivo, nc_sustento, sunat_codigo, sunat_mensaje
+		       valor_venta, igv, total, idempotency_key, baja_motivo, creado_en
 		FROM comprobantes
 		WHERE id = $1 AND empresa_id = $2`,
 		id, empresaID,
@@ -88,29 +86,11 @@ func (r *ComprobanteQuery) GetByID(
 
 type lineasQuerier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-// loadReferencia completa el tipo, la serie y el número del comprobante que
-// modifica una nota de crédito.
-func loadReferencia(ctx context.Context, q lineasQuerier, c *domain.Comprobante) error {
-	if c.Referencia == nil || c.Referencia.ComprobanteID == "" {
-		return nil
-	}
-	err := q.QueryRow(ctx, `SELECT tipo, serie, numero FROM comprobantes WHERE id = $1`,
-		c.Referencia.ComprobanteID).Scan(&c.Referencia.Tipo, &c.Referencia.Serie, &c.Referencia.Numero)
-	if err != nil {
-		return fmt.Errorf("obtener comprobante de referencia: %w", err)
-	}
-	return nil
 }
 
 func loadLineas(ctx context.Context, q lineasQuerier, c *domain.Comprobante) (*domain.Comprobante, error) {
-	if err := loadReferencia(ctx, q, c); err != nil {
-		return nil, err
-	}
 	rows, err := q.Query(ctx, `
-		SELECT id, COALESCE(ref_linea_id, 0), producto_id, codigo, descripcion, unidad, cantidad, precio_unit, afectacion, valor_venta, igv, total
+		SELECT producto_id, codigo, descripcion, unidad, cantidad, precio_unit, afectacion, valor_venta, igv, total
 		FROM comprobante_lineas
 		WHERE comprobante_id = $1
 		ORDER BY id`,
@@ -123,7 +103,6 @@ func loadLineas(ctx context.Context, q lineasQuerier, c *domain.Comprobante) (*d
 	for rows.Next() {
 		var linea domain.LineaComprobante
 		if err := rows.Scan(
-			&linea.ID, &linea.RefLineaID,
 			&linea.ProductoID, &linea.Codigo, &linea.Descripcion, &linea.Unidad,
 			&linea.Cantidad, &linea.PrecioUnit, &linea.Afectacion,
 			&linea.ValorVenta, &linea.IGV, &linea.Total,
@@ -184,8 +163,7 @@ func (r *ComprobanteQuery) List(
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, empresa_id, tipo, serie, numero, estado,
 		       cliente_tipo, cliente_numero, cliente_razon,
-		       valor_venta, igv, total, idempotency_key, baja_motivo, creado_en,
-		       COALESCE(ref_comprobante_id, ''), nc_motivo, nc_sustento, sunat_codigo, sunat_mensaje`+
+		       valor_venta, igv, total, idempotency_key, baja_motivo, creado_en`+
 		filtros+`
 		ORDER BY creado_en DESC
 		LIMIT $9 OFFSET $10`,
@@ -217,17 +195,12 @@ type rowScanner interface {
 func scanComprobante(row rowScanner) (*domain.Comprobante, error) {
 	c := &domain.Comprobante{}
 	var clienteTipo, clienteNumero, clienteRazon *string
-	var refID, ncMotivo, ncSustento string
 	if err := row.Scan(
 		&c.ID, &c.EmpresaID, &c.Tipo, &c.Serie, &c.Numero, &c.Estado,
 		&clienteTipo, &clienteNumero, &clienteRazon,
 		&c.ValorVenta, &c.IGV, &c.Total, &c.IdempotencyKey, &c.BajaMotivo, &c.CreadoEn,
-		&refID, &ncMotivo, &ncSustento, &c.SunatCodigo, &c.SunatMensaje,
 	); err != nil {
 		return nil, err
-	}
-	if refID != "" {
-		c.Referencia = &domain.ReferenciaNota{ComprobanteID: refID, Motivo: ncMotivo, Sustento: ncSustento}
 	}
 	if clienteTipo != nil || clienteNumero != nil || clienteRazon != nil {
 		c.Cliente = &domain.DatosCliente{}
@@ -255,27 +228,66 @@ func (r *Comprobante) GetByIdempotencyKey(
 		return nil, err
 	}
 
-	c, err := scanComprobante(tx.QueryRow(ctx, `
+	c := &domain.Comprobante{}
+	var clienteTipo, clienteNumero, clienteRazon *string
+	err = tx.QueryRow(ctx, `
 		SELECT id, empresa_id, tipo, serie, numero, estado,
 		       cliente_tipo, cliente_numero, cliente_razon,
-		       `+columnasComprobanteExtra+`
+		       valor_venta, igv, total, idempotency_key, baja_motivo
 		FROM comprobantes
 		WHERE empresa_id = $1 AND idempotency_key = $2`,
 		empresaID, key,
-	))
+	).Scan(
+		&c.ID, &c.EmpresaID, &c.Tipo, &c.Serie, &c.Numero, &c.Estado,
+		&clienteTipo, &clienteNumero, &clienteRazon,
+		&c.ValorVenta, &c.IGV, &c.Total, &c.IdempotencyKey, &c.BajaMotivo,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return loadLineas(ctx, tx, c)
-}
+	if clienteTipo != nil || clienteNumero != nil || clienteRazon != nil {
+		c.Cliente = &domain.DatosCliente{}
+		if clienteTipo != nil {
+			c.Cliente.TipoDoc = *clienteTipo
+		}
+		if clienteNumero != nil {
+			c.Cliente.Numero = *clienteNumero
+		}
+		if clienteRazon != nil {
+			c.Cliente.RazonSocial = *clienteRazon
+		}
+	}
 
-// columnasComprobanteExtra son las columnas que scanComprobante lee después
-// de los datos del cliente.
-const columnasComprobanteExtra = `valor_venta, igv, total, idempotency_key, baja_motivo, creado_en,
-		       COALESCE(ref_comprobante_id, ''), nc_motivo, nc_sustento, sunat_codigo, sunat_mensaje`
+	rows, err := tx.Query(ctx, `
+		SELECT producto_id, codigo, descripcion, unidad, cantidad, precio_unit, afectacion, valor_venta, igv, total
+		FROM comprobante_lineas
+		WHERE comprobante_id = $1
+		ORDER BY id`,
+		c.ID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var linea domain.LineaComprobante
+		if err := rows.Scan(
+			&linea.ProductoID, &linea.Codigo, &linea.Descripcion, &linea.Unidad,
+			&linea.Cantidad, &linea.PrecioUnit, &linea.Afectacion,
+			&linea.ValorVenta, &linea.IGV, &linea.Total,
+		); err != nil {
+			return nil, err
+		}
+		c.Lineas = append(c.Lineas, linea)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
 
 func (r *Comprobante) Insert(ctx context.Context, transaction ports.Tx, c *domain.Comprobante) error {
 	tx, err := unwrapTx(transaction)
@@ -289,26 +301,15 @@ func (r *Comprobante) Insert(ctx context.Context, transaction ports.Tx, c *domai
 		clienteNumero = c.Cliente.Numero
 		clienteRazon = c.Cliente.RazonSocial
 	}
-	var creado any
-	if !c.CreadoEn.IsZero() {
-		creado = c.CreadoEn
-	}
-	var refID any
-	var ncMotivo, ncSustento string
-	if c.Referencia != nil {
-		refID, ncMotivo, ncSustento = c.Referencia.ComprobanteID, c.Referencia.Motivo, c.Referencia.Sustento
-	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO comprobantes (
 			id, empresa_id, tipo, serie, numero, estado,
 			cliente_tipo, cliente_numero, cliente_razon,
-			valor_venta, igv, total, idempotency_key, creado_en,
-			ref_comprobante_id, nc_motivo, nc_sustento
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14::timestamptz, now()), $15, $16, $17)`,
+			valor_venta, igv, total, idempotency_key
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		c.ID, c.EmpresaID, c.Tipo, c.Serie, c.Numero, c.Estado,
 		clienteTipo, clienteNumero, clienteRazon,
-		c.ValorVenta, c.IGV, c.Total, c.IdempotencyKey, creado,
-		refID, ncMotivo, ncSustento,
+		c.ValorVenta, c.IGV, c.Total, c.IdempotencyKey,
 	)
 	if err != nil {
 		return err
@@ -318,11 +319,10 @@ func (r *Comprobante) Insert(ctx context.Context, transaction ports.Tx, c *domai
 		_, err = tx.Exec(ctx, `
 			INSERT INTO comprobante_lineas (
 				comprobante_id, producto_id, codigo, descripcion, unidad,
-				cantidad, precio_unit, afectacion, valor_venta, igv, total, ref_linea_id
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, 0))`,
+				cantidad, precio_unit, afectacion, valor_venta, igv, total
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			c.ID, linea.ProductoID, linea.Codigo, linea.Descripcion, unidadOPorDefecto(linea.Unidad),
 			linea.Cantidad, linea.PrecioUnit, linea.Afectacion, linea.ValorVenta, linea.IGV, linea.Total,
-			linea.RefLineaID,
 		)
 		if err != nil {
 			return err

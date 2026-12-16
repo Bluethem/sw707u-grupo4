@@ -4,10 +4,8 @@ import (
 	"context"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/sunat"
-	factapp "github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/app"
 )
 
 func seedFacturaSeries(t *testing.T, h *harness, empresaID string) {
@@ -43,19 +41,9 @@ func emitirFactura(t *testing.T, h *harness, token, key string) comprobanteAPI {
 
 func aceptarComprobante(t *testing.T, h *harness) {
 	t.Helper()
-	correrWorker(t, h.newProcesadorEnvio(sunat.ModeAccept))
-}
-
-// correrWorker procesa la cola dos veces: los resúmenes y las bajas se envían
-// en la primera pasada (sendSummary, ticket) y se confirman en la segunda
-// (getStatus).
-func correrWorker(t *testing.T, proc *factapp.ProcesadorEnvio) {
-	t.Helper()
-	for i := 0; i < 2; i++ {
-		if err := proc.RunOnce(context.Background()); err != nil {
-			t.Fatalf("RunOnce %d: %v", i+1, err)
-		}
-		time.Sleep(5 * time.Millisecond)
+	proc := h.newProcesadorEnvio(sunat.ModeAccept)
+	if err := proc.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce aceptar: %v", err)
 	}
 }
 
@@ -222,32 +210,4 @@ func TestAPI_BajaFactura_MotivoVacio(t *testing.T) {
 		map[string]string{"motivo": "   "})
 	requireStatus(t, res, http.StatusBadRequest)
 	res.Body.Close()
-}
-
-// La comunicación de baja guarda su ticket y, si SUNAT la rechaza, la factura
-// vuelve a ACEPTADO (sigue vigente) y queda el código del rechazo.
-func TestAPI_BajaFactura_RechazadaVuelveAceptado(t *testing.T) {
-	h := newHarness(t)
-	seed := h.SeedEmisionReady(t)
-	seedFacturaSeries(t, h, seed.EmpresaID)
-	emitido := emitirFactura(t, h, seed.Token, "baja-factura-rechazo")
-	aceptarComprobante(t, h)
-
-	res := h.request(t, http.MethodPost, "/api/v1/comprobantes/"+emitido.ID+"/baja", seed.Token,
-		map[string]string{"motivo": "Error en el monto"})
-	requireStatus(t, res, http.StatusOK)
-
-	correrWorker(t, h.newProcesadorEnvio(sunat.ModeReject))
-
-	var estadoComp, estadoBaja, ticket, codigo string
-	if err := h.pool.QueryRow(context.Background(), `
-		SELECT c.estado, b.estado, b.ticket, b.sunat_codigo
-		FROM comunicaciones_baja b JOIN comprobantes c ON c.id = b.comprobante_id
-		WHERE b.comprobante_id = $1`, emitido.ID,
-	).Scan(&estadoComp, &estadoBaja, &ticket, &codigo); err != nil {
-		t.Fatalf("leer baja: %v", err)
-	}
-	if estadoComp != "ACEPTADO" || estadoBaja != "RECHAZADO" || ticket == "" || codigo == "" {
-		t.Fatalf("comprobante=%s baja=%s ticket=%q codigo=%q", estadoComp, estadoBaja, ticket, codigo)
-	}
 }

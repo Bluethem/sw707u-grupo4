@@ -340,8 +340,8 @@ func insertarResumenAceptado(
 	id := fmt.Sprintf("%s%s", seedResumenPrefix, fecha.Format(time.DateOnly))
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO resumenes_diarios (id, empresa_id, fecha, generado, correlativo, estado, ticket, creado_en)
-		VALUES ($1, $2, $3, $3, 1, 'ACEPTADO', $4, $5)`,
+		INSERT INTO resumenes_diarios (id, empresa_id, fecha, correlativo, estado, ticket, creado_en)
+		VALUES ($1, $2, $3, 1, 'ACEPTADO', $4, $5)`,
 		id, empresaID, fecha, "TICKET-"+fecha.Format("20060102"), fecha.Add(20*time.Hour),
 	); err != nil {
 		return fmt.Errorf("insertar resumen %s: %w", fecha.Format(time.DateOnly), err)

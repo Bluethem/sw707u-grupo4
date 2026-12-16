@@ -54,7 +54,9 @@ func TestAPI_Cuenta_CambiarPassword(t *testing.T) {
 		}
 	}
 
-	res := h.cambiarPasswordConCodigo(t, aqui, email, password, "NuevaClave1")
+	res := h.request(t, http.MethodPost, "/api/v1/auth/password", aqui, map[string]any{
+		"password_actual": password, "password_nueva": "NuevaClave1",
+	})
 	requireStatus(t, res, http.StatusOK)
 	var resultado struct {
 		SesionesCerradas int `json:"sesiones_cerradas"`

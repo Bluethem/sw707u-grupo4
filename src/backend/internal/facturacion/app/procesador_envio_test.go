@@ -34,8 +34,6 @@ func nuevoProcesador(gateway *sunat.Fake) *app.ProcesadorEnvio {
 	store := storage.NewFake()
 	p := nuevoProcesadorSinRegenerar(gateway)
 	p.Storage = store
-	p.Bajas = postgresadapter.NewBajaRepository(testPool)
-	p.EsperaTicket = time.Nanosecond
 	p.Documentos = &app.Documentos{
 		Query:   postgresadapter.NewComprobanteQuery(testPool),
 		Storage: store,

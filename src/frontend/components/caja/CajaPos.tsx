@@ -47,7 +47,6 @@ export function CajaPos() {
   const [productsLoading, setProductsLoading] = useState(false);
 
   const [tipo, setTipo] = useState<TipoComprobante>("boleta");
-  const [permiteFactura, setPermiteFactura] = useState(true);
   const [series, setSeries] = useState<SerieItem[]>([]);
   const [serie, setSerie] = useState("");
 
@@ -83,15 +82,7 @@ export function CajaPos() {
     void apiFetch<SerieItem[]>("/api/v1/series")
       .then(setSeries)
       .catch(() => setSeries([]));
-    // En el Nuevo RUS SUNAT no permite emitir facturas.
-    void apiFetch<{ permite_factura: boolean }>("/api/v1/empresas/me/reglas")
-      .then((r) => setPermiteFactura(r.permite_factura))
-      .catch(() => setPermiteFactura(true));
   }, []);
-
-  useEffect(() => {
-    if (!permiteFactura && tipo === "factura") setTipo("boleta");
-  }, [permiteFactura, tipo]);
 
   useEffect(() => {
     if (seriesForTipo.some((s) => s.serie === serie)) return;
@@ -255,18 +246,9 @@ export function CajaPos() {
             <button type="button" style={tabStyle(tipo === "boleta")} onClick={() => setTipo("boleta")}>
               Boleta
             </button>
-            {permiteFactura ? (
-              <button type="button" style={tabStyle(tipo === "factura")} onClick={() => setTipo("factura")}>
-                Factura
-              </button>
-            ) : (
-              <span
-                title="Tu régimen (Nuevo RUS) solo permite emitir boletas"
-                style={{ ...tabStyle(false), opacity: 0.5, cursor: "not-allowed" }}
-              >
-                Factura (no disponible en Nuevo RUS)
-              </span>
-            )}
+            <button type="button" style={tabStyle(tipo === "factura")} onClick={() => setTipo("factura")}>
+              Factura
+            </button>
           </div>
 
           <label style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-4)" }}>

@@ -75,9 +75,8 @@ func TestSolicitudRepository_ProvisionarYRechazar(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM series_correlativos WHERE empresa_id = $1`, empresaID).Scan(&series); err != nil {
 		t.Fatalf("contar series: %v", err)
 	}
-	// B001, F001 y las de notas de crédito FC01 y BC01.
-	if series != 4 {
-		t.Fatalf("series=%d want 4", series)
+	if series != 2 {
+		t.Fatalf("series=%d want 2", series)
 	}
 	var keys int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM api_keys WHERE empresa_id = $1`, empresaID).Scan(&keys); err != nil {

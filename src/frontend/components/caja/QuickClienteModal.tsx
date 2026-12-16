@@ -4,7 +4,6 @@ import { FormEvent, useState } from "react";
 import { Button, Input } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { ClienteItem } from "@/lib/caja-types";
-import { BuscarDocumento } from "@/components/clientes/BuscarDocumento";
 
 type Props = {
   open: boolean;
@@ -97,10 +96,7 @@ export function QuickClienteModal({ open, onClose, onCreated }: Props) {
             </span>
             <select
               value={tipoDoc}
-              onChange={(ev) => {
-                setTipoDoc(ev.target.value as "DNI" | "RUC");
-                setNumero("");
-              }}
+              onChange={(ev) => setTipoDoc(ev.target.value as "DNI" | "RUC")}
               style={{
                 padding: "4px 12px",
                 borderRadius: "var(--radius-inputs)",
@@ -113,22 +109,7 @@ export function QuickClienteModal({ open, onClose, onCreated }: Props) {
               <option value="RUC">RUC</option>
             </select>
           </label>
-          <BuscarDocumento
-            tipoDoc={tipoDoc}
-            numero={numero}
-            onNumero={setNumero}
-            onEncontrado={(d) => {
-              if (d.nombre) setRazonSocial(d.nombre);
-              if (d.direccion) setDireccion(d.direccion);
-            }}
-            onExistente={(c) => {
-              onCreated(c);
-              setNumero("");
-              setRazonSocial("");
-              setDireccion("");
-              onClose();
-            }}
-          />
+          <Input label="Número" value={numero} onChange={(ev) => setNumero(ev.target.value)} required />
           <Input
             label="Razón social / nombre"
             value={razonSocial}

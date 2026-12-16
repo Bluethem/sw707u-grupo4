@@ -67,16 +67,7 @@ type Emisor struct {
 	PDF       ports.PdfPort
 	Storage   ports.StoragePort
 	Empresas  EmpresaReader
-	// Notas lee el comprobante a acreditar al emitir una nota de crédito.
-	Notas ports.NotaCreditoRepository
-	// Regimen (opcional) dice si el régimen de la empresa permite facturas.
-	Regimen RegimenPolicy
-	NewID   func() string
-}
-
-// RegimenPolicy consulta las reglas del régimen tributario de la empresa.
-type RegimenPolicy interface {
-	PermiteFactura(ctx context.Context, empresaID string) (bool, error)
+	NewID     func() string
 }
 
 type emitirDatos struct {
@@ -221,13 +212,9 @@ func (e *Emisor) persistir(ctx context.Context, tx ports.Tx, datos emitirDatos) 
 	if err := domain.ValidarIdentificacion(datos.Tipo, datos.Total, datos.Cliente); err != nil {
 		return nil, err
 	}
-	if datos.Tipo == domain.TipoFactura && e.Regimen != nil {
-		permite, err := e.Regimen.PermiteFactura(ctx, datos.EmpresaID)
-		if err != nil {
+	if len(datos.Stock) > 0 {
+		if err := e.Stock.Descontar(ctx, tx, datos.EmpresaID, datos.Stock); err != nil {
 			return nil, err
-		}
-		if !permite {
-			return nil, domain.ErrFacturaNoPermitida
 		}
 	}
 	numero, err := e.Series.SiguienteNumero(ctx, tx, datos.EmpresaID, datos.Tipo, datos.Serie)
@@ -266,14 +253,6 @@ func (e *Emisor) persistir(ctx context.Context, tx ports.Tx, datos emitirDatos) 
 
 	if err := e.Comps.Insert(ctx, tx, comprobante); err != nil {
 		return nil, err
-	}
-	// El stock se descuenta después de insertar el comprobante para que el
-	// movimiento "venta" quede ligado a él; si no alcanza, la transacción
-	// entera se revierte (también el correlativo).
-	if len(datos.Stock) > 0 {
-		if err := e.Stock.Descontar(ctx, tx, datos.EmpresaID, comprobante.ID, datos.Stock); err != nil {
-			return nil, err
-		}
 	}
 	if err := e.Outbox.EnqueueEnvio(ctx, tx, comprobante.ID); err != nil {
 		return nil, err

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/postgres"
 	"io"
 	"net/http"
 
@@ -47,25 +46,9 @@ type Dependencies struct {
 	Consulta     *factapp.Consulta
 	Resumenes    *factapp.Resumenes
 	Reportes     *factapp.Reportes
-	// ConsultaRUC administra los proveedores de consulta RUC (superadmin).
-	ConsultaRUC ConsultaRUCAdmin
-	// Catalogos: catálogos SUNAT, parámetros de plataforma y límite de cajeros.
-	Catalogos *postgres.CatalogosPlataforma
-	// Perfiles: foto y preferencias de cada persona.
-	Perfiles *postgres.PerfilesRepository
-	// PadronCarga: actualización del padrón de SUNAT desde la web.
-	PadronCarga *postgres.PadronCarga
-	// Tributario: regímenes, cronograma y periodos tributarios.
-	Tributario *postgres.TributarioRepository
-	// Tareas: pendientes de mantenimiento del inicio.
-	Tareas *postgres.TareasRepository
-	// PasswordVerificaciones guarda los códigos y enlaces de contraseña.
-	PasswordVerificaciones *postgres.PasswordVerificacionRepository
-	// DatosPersonales atiende los derechos ARCO de los clientes (Ley 29733).
-	DatosPersonales DatosPersonalesStore
-	Credenciales    *factapp.CredencialesSunat
-	APIKeys         APIKeysStore
-	CORSOrigins     []string
+	Credenciales *factapp.CredencialesSunat
+	APIKeys      APIKeysStore
+	CORSOrigins  []string
 
 	Solicitudes *plataformaapp.Service
 
@@ -78,8 +61,6 @@ type Dependencies struct {
 	AuditoriaPlataforma AuditoriaPlataformaStore
 
 	Notificaciones *notificaciones.Service
-	// FrontendURL arma enlaces que se registran en el log cuando no hay correo.
-	FrontendURL string
 
 	Uso     platformauth.UsoStore
 	Metrics MetricsStore
@@ -101,14 +82,6 @@ type API struct {
 	consulta            *factapp.Consulta
 	resumenes           *factapp.Resumenes
 	reportes            *factapp.Reportes
-	datosPersonales     DatosPersonalesStore
-	consultaRUC         ConsultaRUCAdmin
-	catalogos           *postgres.CatalogosPlataforma
-	perfiles            *postgres.PerfilesRepository
-	padronCarga         *postgres.PadronCarga
-	tributario          *postgres.TributarioRepository
-	tareas              *postgres.TareasRepository
-	passwordVerif       *postgres.PasswordVerificacionRepository
 	credenciales        *factapp.CredencialesSunat
 	apiKeys             APIKeysStore
 	solicitudes         *plataformaapp.Service
@@ -119,7 +92,6 @@ type API struct {
 	webhooks            *webhooks.Service
 	auditoriaPlataforma AuditoriaPlataformaStore
 	notificaciones      *notificaciones.Service
-	frontendURL         string
 	uso                 platformauth.UsoStore
 	metrics             MetricsStore
 
@@ -135,14 +107,6 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		emisor: deps.Emisor, query: deps.Query, comprobantes: deps.Comprobantes,
 		documentos: deps.Documentos, consulta: deps.Consulta, resumenes: deps.Resumenes,
 		reportes: deps.Reportes, credenciales: deps.Credenciales,
-		datosPersonales:     deps.DatosPersonales,
-		consultaRUC:         deps.ConsultaRUC,
-		catalogos:           deps.Catalogos,
-		perfiles:            deps.Perfiles,
-		padronCarga:         deps.PadronCarga,
-		tributario:          deps.Tributario,
-		tareas:              deps.Tareas,
-		passwordVerif:       deps.PasswordVerificaciones,
 		apiKeys:             deps.APIKeys,
 		solicitudes:         deps.Solicitudes,
 		solicitudesUsuario:  deps.SolicitudesUsuario,
@@ -152,7 +116,6 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		webhooks:            deps.Webhooks,
 		auditoriaPlataforma: deps.AuditoriaPlataforma,
 		notificaciones:      deps.Notificaciones,
-		frontendURL:         deps.FrontendURL,
 		uso:                 deps.Uso,
 		metrics:             deps.Metrics,
 		rateLimiter:         deps.RateLimiter, rateLimitPerMin: deps.RateLimitPerMin,
@@ -161,20 +124,11 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", api.health)
 	mux.Handle("POST /api/v1/auth/login", api.limitByIP("login", api.loginRateLimitPerMin, http.HandlerFunc(api.login)))
-	mux.Handle("POST /api/v1/publico/password/olvide",
-		api.limitByIP("password", api.loginRateLimitPerMin, http.HandlerFunc(api.olvidePassword)))
-	mux.Handle("GET /api/v1/publico/password/restablecer/{token}",
-		api.limitByIP("password", api.loginRateLimitPerMin, http.HandlerFunc(api.consultarRestablecerPassword)))
-	mux.Handle("POST /api/v1/publico/password/restablecer",
-		api.limitByIP("password", api.loginRateLimitPerMin, http.HandlerFunc(api.restablecerPassword)))
 	mux.Handle("POST /api/v1/publico/consulta", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.consultaPublica)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/pdf", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarPDFPublico)))
 	mux.Handle("GET /api/v1/publico/comprobantes/{id}/xml", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.descargarXMLPublico)))
-	mux.Handle("GET /api/v1/publico/regimenes", api.limitByIP("public", api.publicRateLimitPerMin, http.HandlerFunc(api.regimenesPublicos)))
 	mux.Handle("POST /api/v1/solicitudes-acceso",
 		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudAcceso)))
-	mux.Handle("POST /api/v1/solicitudes-acceso/verificar",
-		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.verificarCorreoSolicitud)))
 	mux.Handle("POST /api/v1/solicitudes-desarrollador",
 		api.limitByIP("solicitud", api.publicRateLimitPerMin, http.HandlerFunc(api.crearSolicitudDesarrollador)))
 	mux.Handle("GET /api/v1/invitaciones/{token}",
@@ -192,9 +146,6 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	admins := []string{platformauth.RolAdministrador}
 	developers := []string{platformauth.RolDesarrollador}
 	superadmins := []string{platformauth.RolSuperadmin}
-	// Consulta RUC: decisión del dueño de la plataforma, también la administra
-	// el rol administrador (control total; cada cambio queda auditado).
-	consultaRUC := []string{platformauth.RolSuperadmin, platformauth.RolAdministrador}
 	docs := []string{platformauth.RolAdministrador, platformauth.RolDesarrollador, platformauth.RolSuperadmin}
 
 	session := func(roles ...string) func(http.HandlerFunc) http.Handler {
@@ -222,10 +173,7 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("POST /api/v1/auth/logout", sinLimite(todos...)(api.logout))
 	mux.Handle("GET /api/v1/auth/me", sinLimite(todos...)(api.me))
 	mux.Handle("PATCH /api/v1/auth/me", session(todos...)(api.actualizarPerfil))
-	mux.Handle("GET /api/v1/auth/me/perfil", sinLimite(todos...)(api.obtenerPerfil))
-	mux.Handle("PUT /api/v1/auth/me/perfil", session(todos...)(api.guardarPerfil))
 	mux.Handle("POST /api/v1/auth/password", session(todos...)(api.cambiarPassword))
-	mux.Handle("POST /api/v1/auth/password/confirmar", session(todos...)(api.confirmarCambioPassword))
 	mux.Handle("GET /api/openapi.json", session(docs...)(api.openapi))
 
 	mux.Handle("POST /api/v1/comprobantes",
@@ -246,15 +194,6 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		apiOrSession(platformauth.ScopeComprobantesRead, tenant...)(api.listarComprobantes))
 	mux.Handle("POST /api/v1/comprobantes/{id}/reenviar", session(admins...)(api.reenviarComprobante))
 	mux.Handle("POST /api/v1/comprobantes/{id}/baja", session(admins...)(api.solicitarBajaComprobante))
-	mux.Handle("POST /api/v1/comprobantes/{id}/nota-credito", session(admins...)(api.emitirNotaCredito))
-
-	// Periodos tributarios: apoyo a la declaración mensual (solo estimaciones).
-	mux.Handle("GET /api/v1/periodos", session(admins...)(api.listarPeriodos))
-	mux.Handle("GET /api/v1/periodos/registro-ventas.csv", session(admins...)(api.registroVentasCSV))
-	mux.Handle("PUT /api/v1/periodos/{periodo}", session(admins...)(api.guardarPeriodo))
-	mux.Handle("POST /api/v1/periodos/{periodo}/cerrar", session(admins...)(api.cerrarPeriodo))
-	mux.Handle("GET /api/v1/empresas/me/reglas", session(tenant...)(api.reglasEmpresa))
-	mux.Handle("GET /api/v1/tareas", session(todos...)(api.listarTareas))
 
 	mux.Handle("POST /api/v1/resumenes", session(admins...)(api.generarResumen))
 	mux.Handle("GET /api/v1/resumenes", session(admins...)(api.listarResumenes))
@@ -268,22 +207,13 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 		apiOrSession(platformauth.ScopeClientesWrite, tenant...)(api.crearCliente))
 	mux.Handle("GET /api/v1/clientes",
 		apiOrSession(platformauth.ScopeClientesRead, tenant...)(api.listarClientes))
-	// Buscar nombre y estado del documento del cliente (gasta cupo de las APIs:
-	// solo con sesión, no con API keys).
-	mux.Handle("GET /api/v1/clientes/consulta-documento", session(tenant...)(api.consultarDocumentoCliente))
 	mux.Handle("GET /api/v1/clientes/{id}",
 		apiOrSession(platformauth.ScopeClientesRead, tenant...)(api.obtenerCliente))
 	mux.Handle("PATCH /api/v1/clientes/{id}",
 		apiOrSession(platformauth.ScopeClientesWrite, tenant...)(api.actualizarCliente))
 
-	// Derechos ARCO del titular (Ley 29733): solo el administrador, desde el panel.
-	mux.Handle("GET /api/v1/clientes/{id}/datos-personales", session(admins...)(api.exportarDatosCliente))
-	mux.Handle("POST /api/v1/clientes/{id}/anonimizar", session(admins...)(api.anonimizarCliente))
-
 	mux.Handle("GET /api/v1/auditoria", session(admins...)(api.listarAuditoria))
 	mux.Handle("GET /api/v1/empresas/me", session(admins...)(api.obtenerEmpresa))
-	mux.Handle("GET /api/v1/empresas/me/logo", session(tenant...)(api.obtenerLogoEmpresa))
-	mux.Handle("PUT /api/v1/empresas/me/logo", session(admins...)(api.guardarLogoEmpresa))
 	mux.Handle("PATCH /api/v1/empresas/me", session(admins...)(api.actualizarEmpresa))
 	mux.Handle("GET /api/v1/empresas/me/sunat", session(admins...)(api.obtenerCredencialesSunat))
 	mux.Handle("PUT /api/v1/empresas/me/sunat", session(admins...)(api.guardarCredencialesSunat))
@@ -310,25 +240,6 @@ func NewAPIHandler(deps Dependencies) http.Handler {
 	mux.Handle("PATCH /api/v1/plataforma/usuarios/{id}", session(superadmins...)(api.actualizarUsuarioPlataforma))
 	mux.Handle("POST /api/v1/plataforma/usuarios/{id}/reset-password", session(superadmins...)(api.resetPasswordUsuarioPlataforma))
 	mux.Handle("GET /api/v1/plataforma/auditoria", session(superadmins...)(api.listarAuditoriaPlataforma))
-	mux.Handle("GET /api/v1/plataforma/catalogos-sunat", session(superadmins...)(api.listarCatalogoSunat))
-	mux.Handle("POST /api/v1/plataforma/catalogos-sunat", session(superadmins...)(api.crearItemCatalogoSunat))
-	mux.Handle("PATCH /api/v1/plataforma/catalogos-sunat/{catalogo}/{codigo}", session(superadmins...)(api.actualizarItemCatalogoSunat))
-	mux.Handle("DELETE /api/v1/plataforma/catalogos-sunat/{catalogo}/{codigo}", session(superadmins...)(api.eliminarItemCatalogoSunat))
-	mux.Handle("GET /api/v1/plataforma/parametros", session(superadmins...)(api.listarParametros))
-	mux.Handle("GET /api/v1/plataforma/regimenes", session(superadmins...)(api.listarRegimenes))
-	mux.Handle("PUT /api/v1/plataforma/regimenes/{codigo}", session(superadmins...)(api.actualizarRegimen))
-	mux.Handle("GET /api/v1/plataforma/cronograma", session(superadmins...)(api.obtenerCronograma))
-	mux.Handle("PUT /api/v1/plataforma/cronograma/{anio}", session(superadmins...)(api.guardarCronograma))
-	mux.Handle("PATCH /api/v1/plataforma/parametros/{clave}", session(superadmins...)(api.actualizarParametro))
-	mux.Handle("GET /api/v1/catalogos-sunat", session(todos...)(api.catalogosSunatHabilitados))
-	mux.Handle("GET /api/v1/usuarios/limite-cajeros", session(admins...)(api.limiteCajerosEmpresa))
-	mux.Handle("GET /api/v1/plataforma/consulta-ruc", session(consultaRUC...)(api.obtenerConsultaRUC))
-	mux.Handle("PATCH /api/v1/plataforma/consulta-ruc/proveedores/{id}", session(consultaRUC...)(api.actualizarProveedorRUC))
-	mux.Handle("POST /api/v1/plataforma/consulta-ruc/probar", session(consultaRUC...)(api.probarConsultaRUC))
-	mux.Handle("GET /api/v1/plataforma/padron", sinLimite(consultaRUC...)(api.estadoPadronCarga))
-	mux.Handle("POST /api/v1/plataforma/padron/descargar", session(consultaRUC...)(api.descargarPadron))
-	mux.Handle("POST /api/v1/plataforma/padron/subir", session(consultaRUC...)(api.subirPadron))
-	mux.Handle("POST /api/v1/plataforma/solicitudes/{id}/verificacion-ruc", session(superadmins...)(api.verificarRUCManual))
 
 	// Solicitudes de desarrollador: las gestiona el admin del tenant.
 	mux.Handle("GET /api/v1/solicitudes-desarrollador", session(admins...)(api.listarSolicitudesDesarrollador))
@@ -674,8 +585,6 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func writeDomainError(w http.ResponseWriter, err error) {
 	switch {
-	case esLimiteCajeros(err):
-		writeError(w, http.StatusConflict, mensajeLimiteCajeros(err))
 	case errors.Is(err, gestiondomain.ErrInvalido):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, gestiondomain.ErrNoEncontrado):

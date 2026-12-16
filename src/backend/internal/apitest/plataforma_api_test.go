@@ -9,7 +9,6 @@ import (
 	"time"
 
 	plataformadomain "github.com/Bluethem/sw707u-grupo4/src/backend/internal/plataforma/domain"
-	platformauth "github.com/Bluethem/sw707u-grupo4/src/backend/internal/platform/auth"
 )
 
 // rucNuevo genera un RUC válido (dígito verificador incluido) distinto del
@@ -28,25 +27,6 @@ func rucNuevo() string {
 		dig = 1
 	}
 	return base + strconv.Itoa(dig)
-}
-
-// verificarCorreoSolicitud simula el clic en el enlace del correo: fija un
-// token conocido (el real solo viaja por correo) y lo confirma por la API.
-func verificarCorreoSolicitud(t *testing.T, h *harness, solicitudID string) {
-	t.Helper()
-	token := fmt.Sprintf("token-prueba-%d", time.Now().UnixNano())
-	if _, err := h.pool.Exec(context.Background(), `
-		UPDATE solicitudes_acceso SET verificacion_token_hash = $2 WHERE id = $1`,
-		solicitudID, platformauth.HashAPIKey(token)); err != nil {
-		t.Fatalf("fijar token: %v", err)
-	}
-	res := h.request(t, http.MethodPost, "/api/v1/solicitudes-acceso/verificar", "", map[string]any{"token": "otro"})
-	requireStatus(t, res, http.StatusBadRequest)
-	res = h.request(t, http.MethodPost, "/api/v1/solicitudes-acceso/verificar", "", map[string]any{"token": token})
-	requireStatus(t, res, http.StatusOK)
-	// El enlace es de un solo uso.
-	res = h.request(t, http.MethodPost, "/api/v1/solicitudes-acceso/verificar", "", map[string]any{"token": token})
-	requireStatus(t, res, http.StatusBadRequest)
 }
 
 func TestAPI_Plataforma_SolicitudAprobadaCreaTenant(t *testing.T) {
@@ -79,7 +59,7 @@ func TestAPI_Plataforma_SolicitudAprobadaCreaTenant(t *testing.T) {
 
 	res = h.request(t, http.MethodPost, "/api/v1/solicitudes-acceso", "", map[string]any{
 		"ruc": ruc, "razon_social": "Ecommerce Externo SAC",
-		"admin_nombre": "Ana Externo", "admin_email": email, "acepta_privacidad": true,
+		"admin_nombre": "Ana Externo", "admin_email": email,
 	})
 	requireStatus(t, res, http.StatusCreated)
 	var solicitud struct {
@@ -98,12 +78,6 @@ func TestAPI_Plataforma_SolicitudAprobadaCreaTenant(t *testing.T) {
 	// El superadmin sí lista y aprueba.
 	res = h.request(t, http.MethodGet, "/api/v1/plataforma/solicitudes?estado=pendiente", superToken, nil)
 	requireStatus(t, res, http.StatusOK)
-
-	// Sin confirmar el correo no se puede aprobar.
-	res = h.request(t, http.MethodPost,
-		fmt.Sprintf("/api/v1/plataforma/solicitudes/%s/aprobar", solicitud.ID), superToken, nil)
-	requireStatus(t, res, http.StatusConflict)
-	verificarCorreoSolicitud(t, h, solicitud.ID)
 
 	res = h.request(t, http.MethodPost,
 		fmt.Sprintf("/api/v1/plataforma/solicitudes/%s/aprobar", solicitud.ID), superToken, nil)
@@ -202,7 +176,9 @@ func TestAPI_Plataforma_SolicitudAprobadaCreaTenant(t *testing.T) {
 		t.Fatalf("perfil=%+v", perfil)
 	}
 
-	res = h.cambiarPasswordConCodigo(t, superToken, platform.Email, platform.Password, "Nueva123!")
+	res = h.request(t, http.MethodPost, "/api/v1/auth/password", superToken, map[string]any{
+		"password_actual": platform.Password, "password_nueva": "Nueva123!",
+	})
 	requireStatus(t, res, http.StatusOK)
 	if _, status := h.login(t, platform.Email, platform.Password); status != http.StatusUnauthorized {
 		t.Fatalf("login con password vieja=%d want 401", status)

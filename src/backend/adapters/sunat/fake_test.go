@@ -2,7 +2,6 @@ package sunat_test
 
 import (
 	"context"
-	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/facturacion/ports"
 	"testing"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/sunat"
@@ -38,32 +37,35 @@ func TestFakeSUNAT_Error(t *testing.T) {
 	}
 }
 
-func TestFakeSUNAT_TicketAccept(t *testing.T) {
-	f := sunat.NewFake(sunat.ModeAccept)
-	ticket, err := f.EnviarResumen(context.Background(), []byte("<SummaryDocuments/>"))
-	if err != nil || ticket == "" {
-		t.Fatalf("EnviarResumen: ticket=%q err=%v", ticket, err)
+func TestFakeSUNAT_BajaAccept(t *testing.T) {
+	res, err := sunat.NewFake(sunat.ModeAccept).EnviarBaja(context.Background(), "c-1", "error de emision")
+	if err != nil {
+		t.Fatalf("EnviarBaja: %v", err)
 	}
-	res, err := f.ConsultarTicket(context.Background(), ticket)
-	if err != nil || res.Estado != ports.TicketAceptado || string(res.CDR) != "CDR-TICKET:"+ticket {
-		t.Fatalf("ConsultarTicket: %+v err=%v", res, err)
+	if !res.Aceptado || string(res.CDR) != "CDR-BAJA:c-1" {
+		t.Fatalf("resultado baja: %+v", res)
 	}
 }
 
-func TestFakeSUNAT_TicketReject(t *testing.T) {
-	f := sunat.NewFake(sunat.ModeReject)
-	ticket, err := f.EnviarResumen(context.Background(), []byte("<VoidedDocuments/>"))
+func TestFakeSUNAT_BajaReject(t *testing.T) {
+	res, err := sunat.NewFake(sunat.ModeReject).EnviarBaja(context.Background(), "c-1", "motivo")
+	if err != nil || res.Aceptado {
+		t.Fatalf("EnviarBaja reject: err=%v res=%+v", err, res)
+	}
+}
+
+func TestFakeSUNAT_ResumenAccept(t *testing.T) {
+	res, err := sunat.NewFake(sunat.ModeAccept).EnviarResumen(context.Background(), "r-1", []byte("{}"))
 	if err != nil {
 		t.Fatalf("EnviarResumen: %v", err)
 	}
-	res, err := f.ConsultarTicket(context.Background(), ticket)
-	if err != nil || res.Estado != ports.TicketRechazado {
-		t.Fatalf("ConsultarTicket reject: %+v err=%v", res, err)
+	if !res.Aceptado || string(res.CDR) != "CDR-RESUMEN:r-1" {
+		t.Fatalf("resultado resumen: %+v", res)
 	}
 }
 
 func TestFakeSUNAT_ResumenError(t *testing.T) {
-	_, err := sunat.NewFake(sunat.ModeError).EnviarResumen(context.Background(), []byte("<x/>"))
+	_, err := sunat.NewFake(sunat.ModeError).EnviarResumen(context.Background(), "r-1", nil)
 	if err == nil {
 		t.Fatal("expected transport error on resumen")
 	}

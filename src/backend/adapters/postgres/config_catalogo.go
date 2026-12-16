@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/Bluethem/sw707u-grupo4/src/backend/internal/gestion/domain"
 	"github.com/jackc/pgx/v5"
@@ -34,92 +33,9 @@ func (r *ConfigCatalogoRepository) GetByEmpresaID(ctx context.Context, empresaID
 	row := r.pool.QueryRow(ctx, q, empresaID)
 	c, err := scanConfigCatalogo(row)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return r.porDefecto(ctx, empresaID)
+		return domain.DefaultConfigCatalogo(empresaID), nil
 	}
-	if err != nil {
-		return c, err
-	}
-	// Lo que la plataforma deshabilita deja de valer para la empresa, aunque
-	// siga en su configuración guardada.
-	lim, err := r.Limites(ctx)
-	if err != nil {
-		return c, err
-	}
-	c.UnidadesPermitidas = interseccion(c.UnidadesPermitidas, lim.Unidades)
-	c.AfectacionesPermitidas = interseccion(c.AfectacionesPermitidas, lim.Afectaciones)
-	return c, nil
-}
-
-// porDefecto arma la configuración de una empresa sin fila con los
-// parámetros de plataforma y todo lo habilitado en los catálogos.
-func (r *ConfigCatalogoRepository) porDefecto(ctx context.Context, empresaID string) (domain.ConfigCatalogo, error) {
-	c := domain.DefaultConfigCatalogo(empresaID)
-	lim, err := r.Limites(ctx)
-	if err != nil {
-		return c, err
-	}
-	c.UnidadesPermitidas = append([]string{}, lim.Unidades...)
-	c.AfectacionesPermitidas = append([]string{}, lim.Afectaciones...)
-	c.CargaMaxFilas = min(parametroEntero(ctx, r.pool, "catalogo.carga_max_filas_default", c.CargaMaxFilas), lim.MaxFilas)
-	c.CargaMaxMB = min(parametroEntero(ctx, r.pool, "catalogo.carga_max_mb_default", c.CargaMaxMB), lim.MaxMB)
-	var precio string
-	if err := r.pool.QueryRow(ctx, `SELECT valor FROM parametros_plataforma WHERE clave = 'catalogo.precio_minimo_default'`).Scan(&precio); err == nil {
-		if d, err := decimal.NewFromString(precio); err == nil && d.GreaterThan(decimal.Zero) {
-			c.PrecioMinimo = d
-		}
-	}
-	return c, nil
-}
-
-// Limites devuelve lo habilitado por la plataforma. Sin catálogos en la base
-// (instalación antigua) usa los valores por defecto del dominio.
-func (r *ConfigCatalogoRepository) Limites(ctx context.Context) (domain.LimitesCatalogo, error) {
-	lim := domain.DefaultLimites()
-	rows, err := r.pool.Query(ctx, `
-		SELECT catalogo, COALESCE(valor, codigo) FROM catalogo_sunat
-		WHERE habilitado AND soportado ORDER BY catalogo, orden, codigo`)
-	if err != nil {
-		return lim, fmt.Errorf("límites del catálogo: %w", err)
-	}
-	var unidades, afectaciones []string
-	for rows.Next() {
-		var cat, v string
-		if err := rows.Scan(&cat, &v); err != nil {
-			rows.Close()
-			return lim, err
-		}
-		if cat == CatalogoUnidades {
-			unidades = append(unidades, v)
-		} else {
-			afectaciones = append(afectaciones, v)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return lim, err
-	}
-	if unidades != nil {
-		lim.Unidades = unidades
-	}
-	if afectaciones != nil {
-		lim.Afectaciones = afectaciones
-	}
-	lim.MaxFilas = parametroEntero(ctx, r.pool, "catalogo.carga_max_filas_tope", lim.MaxFilas)
-	lim.MaxMB = parametroEntero(ctx, r.pool, "catalogo.carga_max_mb_tope", lim.MaxMB)
-	return lim, nil
-}
-
-func interseccion(a, permitidos []string) []string {
-	out := make([]string, 0, len(a))
-	for _, v := range a {
-		for _, p := range permitidos {
-			if v == p {
-				out = append(out, v)
-				break
-			}
-		}
-	}
-	return out
+	return c, err
 }
 
 // Upsert crea o actualiza la configuración de la empresa en una sola operación.

@@ -29,7 +29,7 @@ func generarResumenWorker(t *testing.T) (resumenID, boletaID string) {
 
 	var fecha time.Time
 	if err := testPool.QueryRow(context.Background(), `
-		SELECT (creado_en AT TIME ZONE 'America/Lima')::date FROM comprobantes WHERE id=$1`, got.ID,
+		SELECT creado_en::date FROM comprobantes WHERE id=$1`, got.ID,
 	).Scan(&fecha); err != nil {
 		t.Fatalf("fecha: %v", err)
 	}
@@ -40,31 +40,11 @@ func generarResumenWorker(t *testing.T) (resumenID, boletaID string) {
 	return resumen.ID, got.ID
 }
 
-// enviarYConsultar corre el worker dos veces: la primera manda el resumen y
-// guarda el ticket; la segunda consulta el ticket (getStatus).
-func enviarYConsultar(t *testing.T, proc *app.ProcesadorEnvio) {
-	t.Helper()
-	for i := 0; i < 2; i++ {
-		if err := proc.RunOnce(context.Background()); err != nil {
-			t.Fatalf("RunOnce %d: %v", i+1, err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
 func TestWorker_ResumenAceptado(t *testing.T) {
 	resumenID, boletaID := generarResumenWorker(t)
-	proc := nuevoProcesador(sunat.NewFake(sunat.ModeAccept))
-	if err := proc.RunOnce(context.Background()); err != nil {
-		t.Fatalf("RunOnce envio: %v", err)
+	if err := nuevoProcesador(sunat.NewFake(sunat.ModeAccept)).RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
 	}
-	if estado := queryString(t, `SELECT estado FROM resumenes_diarios WHERE id=$1`, resumenID); estado != "ENVIADO" {
-		t.Fatalf("tras sendSummary resumen = %q; want ENVIADO", estado)
-	}
-	if ticket := queryString(t, `SELECT ticket FROM resumenes_diarios WHERE id=$1`, resumenID); ticket == "" {
-		t.Fatal("el resumen enviado debe guardar el ticket")
-	}
-	enviarYConsultar(t, proc)
 	if estado := queryString(t, `SELECT estado FROM resumenes_diarios WHERE id=$1`, resumenID); estado != "ACEPTADO" {
 		t.Fatalf("resumen = %q; want ACEPTADO", estado)
 	}
@@ -75,7 +55,9 @@ func TestWorker_ResumenAceptado(t *testing.T) {
 
 func TestWorker_ResumenRechazado(t *testing.T) {
 	resumenID, boletaID := generarResumenWorker(t)
-	enviarYConsultar(t, nuevoProcesador(sunat.NewFake(sunat.ModeReject)))
+	if err := nuevoProcesador(sunat.NewFake(sunat.ModeReject)).RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
 	if estado := queryString(t, `SELECT estado FROM resumenes_diarios WHERE id=$1`, resumenID); estado != "RECHAZADO" {
 		t.Fatalf("resumen = %q; want RECHAZADO", estado)
 	}
@@ -105,7 +87,7 @@ func TestWorker_ResumenAnulaPendienteBaja(t *testing.T) {
 	}
 	var fecha time.Time
 	if err := testPool.QueryRow(context.Background(), `
-		SELECT (creado_en AT TIME ZONE 'America/Lima')::date FROM comprobantes WHERE id=$1`, got.ID,
+		SELECT creado_en::date FROM comprobantes WHERE id=$1`, got.ID,
 	).Scan(&fecha); err != nil {
 		t.Fatalf("fecha: %v", err)
 	}
@@ -113,7 +95,9 @@ func TestWorker_ResumenAnulaPendienteBaja(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerarResumen: %v", err)
 	}
-	enviarYConsultar(t, proc)
+	if err := proc.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce resumen: %v", err)
+	}
 	if estado := queryString(t, `SELECT estado FROM comprobantes WHERE id=$1`, got.ID); estado != string(domain.EstadoAnulada) {
 		t.Fatalf("boleta = %q; want ANULADA", estado)
 	}

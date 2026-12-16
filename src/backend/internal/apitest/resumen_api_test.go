@@ -110,7 +110,9 @@ func TestAPI_Resumen_WorkerAceptaBoletaYBaja(t *testing.T) {
 	decodeResponse(t, genRes, &generado)
 
 	proc := h.newProcesadorEnvio(sunat.ModeAccept)
-	correrWorker(t, proc)
+	if err := proc.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce resumen: %v", err)
+	}
 
 	getRes := h.request(t, http.MethodGet, "/api/v1/resumenes/"+generado.ID, seed.Token, nil)
 	requireStatus(t, getRes, http.StatusOK)

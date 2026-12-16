@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"github.com/Bluethem/sw707u-grupo4/src/backend/adapters/ubl"
 	"net/http"
 	"strings"
 	"time"
@@ -81,17 +80,13 @@ func resumenResponse(r *domain.ResumenDiario) map[string]any {
 		})
 	}
 	return map[string]any{
-		"id":          r.ID,
-		"empresa_id":  r.EmpresaID,
-		"fecha":       r.Fecha.Format("2006-01-02"),
-		"correlativo": r.Correlativo,
-		"estado":      r.Estado,
-		"ticket":      r.Ticket,
-		// Identificador con el que SUNAT conoce el resumen (RC-AAAAMMDD-n).
-		"identificador": ubl.IDResumen("RC", r.Generado, r.Correlativo),
-		"sunat_codigo":  r.SunatCodigo,
-		"sunat_mensaje": r.SunatMensaje,
-		"creado_en":     r.CreadoEn,
-		"comprobantes":  comps,
+		"id":           r.ID,
+		"empresa_id":   r.EmpresaID,
+		"fecha":        r.Fecha.Format("2006-01-02"),
+		"correlativo":  r.Correlativo,
+		"estado":       r.Estado,
+		"ticket":       r.Ticket,
+		"creado_en":    r.CreadoEn,
+		"comprobantes": comps,
 	}
 }

@@ -15,11 +15,6 @@ type Comprobantes struct {
 	Lifecycle   ports.ComprobanteLifecycle
 	Outbox      ports.OutboxPublisher
 	OutboxRead  ports.EnvioOutboxReader
-	// Notas (opcional) impide anular un comprobante que ya tiene notas de
-	// crédito: la devolución de stock se haría dos veces.
-	Notas interface {
-		TieneNotasCredito(ctx context.Context, empresaID, comprobanteID string) (bool, error)
-	}
 }
 
 func (s *Comprobantes) ReenviarComprobante(
@@ -71,15 +66,6 @@ func (s *Comprobantes) SolicitarBaja(
 	}
 	if !puedeSolicitarBaja(c) {
 		return nil, domain.ErrOperacionNoPermitida
-	}
-	if s.Notas != nil {
-		tiene, err := s.Notas.TieneNotasCredito(ctx, empresaID, id)
-		if err != nil {
-			return nil, err
-		}
-		if tiene {
-			return nil, fmt.Errorf("%w: el comprobante tiene notas de crédito; acredite lo que falta con otra nota", domain.ErrNotaCreditoInvalida)
-		}
 	}
 	err = s.UoW.WithinTransaction(ctx, func(ctx context.Context, tx ports.Tx) error {
 		if err := s.Lifecycle.MarcarPendienteBaja(ctx, tx, empresaID, id, motivo); err != nil {

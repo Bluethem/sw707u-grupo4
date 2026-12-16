@@ -11,22 +11,7 @@ const (
 	AsuntoRechazo                = "Solicitud de acceso rechazada"
 	AsuntoSolicitudDesarrollador = "Solicitud de acceso como desarrollador"
 	AsuntoRechazoDesarrollador   = "Solicitud de desarrollador rechazada"
-	AsuntoVerificacionCorreo     = "Confirma tu correo para FlowFacture"
 )
-
-func VerificacionCorreoEmail(nombre, razonSocial, url string, horas int) (htmlBody, text string) {
-	nombre = html.EscapeString(nombre)
-	razonSocial = html.EscapeString(razonSocial)
-	url = html.EscapeString(url)
-	htmlBody = fmt.Sprintf(`<p>Hola %s,</p>
-<p>Recibimos una solicitud para dar de alta a <strong>%s</strong> en FlowFacture con este correo.</p>
-<p><a href="%s">Confirma tu correo</a> para que podamos revisarla.</p>
-<p>El enlace vence en %d horas. Si no hiciste esta solicitud, ignora este mensaje: sin la confirmación no se crea ninguna cuenta.</p>`,
-		nombre, razonSocial, url, horas)
-	text = fmt.Sprintf("Hola %s,\n\nRecibimos una solicitud para dar de alta a %s en FlowFacture con este correo.\n\nConfírmalo aquí: %s\n\nEl enlace vence en %d horas. Si no hiciste esta solicitud, ignora este mensaje.\n",
-		nombre, razonSocial, url, horas)
-	return htmlBody, text
-}
 
 func InvitacionEmail(nombre, empresa, rol, url string, horas int) (htmlBody, text string) {
 	nombre = html.EscapeString(nombre)

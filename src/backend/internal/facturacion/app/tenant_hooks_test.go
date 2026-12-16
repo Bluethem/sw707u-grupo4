@@ -28,12 +28,12 @@ func (gatewayStub) Enviar(context.Context, string, []byte) (ports.SunatResult, e
 	return ports.SunatResult{}, nil
 }
 
-func (gatewayStub) EnviarResumen(context.Context, []byte) (string, error) {
-	return "", nil
+func (gatewayStub) EnviarBaja(context.Context, string, string) (ports.SunatResult, error) {
+	return ports.SunatResult{}, nil
 }
 
-func (gatewayStub) ConsultarTicket(context.Context, string) (ports.TicketResult, error) {
-	return ports.TicketResult{}, nil
+func (gatewayStub) EnviarResumen(context.Context, string, []byte) (ports.SunatResult, error) {
+	return ports.SunatResult{}, nil
 }
 
 type gatewayResolverStub struct {
