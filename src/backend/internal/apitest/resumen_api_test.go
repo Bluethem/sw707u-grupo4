@@ -27,7 +27,8 @@ func comprobanteFecha(t *testing.T, h *harness, id string) string {
 	t.Helper()
 	var fecha string
 	if err := h.pool.QueryRow(context.Background(), `
-		SELECT to_char(creado_en, 'YYYY-MM-DD') FROM comprobantes WHERE id=$1`, id,
+		SELECT to_char(creado_en AT TIME ZONE 'America/Lima', 'YYYY-MM-DD')
+		FROM comprobantes WHERE id=$1`, id,
 	).Scan(&fecha); err != nil {
 		t.Fatalf("fecha comprobante: %v", err)
 	}
@@ -82,6 +83,31 @@ func assertResumenReferenciaBoleta(t *testing.T, resumen resumenAPI, boleta comp
 	if item.Tipo != boleta.Tipo || item.Serie != boleta.Serie || item.Numero != boleta.Numero {
 		t.Fatalf("serie/numero ausentes en referencia: %+v (boleta %+v)", item, boleta)
 	}
+}
+
+// En hora de Perú (UTC-5) las 03:00 UTC del 16 siguen siendo el 15: la boleta
+// debe informarse en el resumen del 15, no del 16.
+func TestAPI_Resumen_FechaPeruEnBordeMedianocheUTC(t *testing.T) {
+	h := newHarness(t)
+	seed := h.SeedEmisionReady(t)
+	emitirRes, emitido := h.emitir(t, seed.Token, "resumen-borde-utc", 1)
+	requireStatus(t, emitirRes, http.StatusCreated)
+	aceptarComprobante(t, h)
+
+	if _, err := h.pool.Exec(context.Background(), `
+		UPDATE comprobantes SET creado_en = '2026-12-16T03:00:00Z' WHERE id = $1`, emitido.ID); err != nil {
+		t.Fatalf("fijar creado_en: %v", err)
+	}
+
+	fecha := comprobanteFecha(t, h, emitido.ID)
+	if fecha != "2026-12-15" {
+		t.Fatalf("fecha Perú = %q; want 2026-12-15", fecha)
+	}
+	genRes := h.request(t, http.MethodPost, "/api/v1/resumenes", seed.Token, map[string]string{"fecha": fecha})
+	requireStatus(t, genRes, http.StatusCreated)
+	var generado resumenAPI
+	decodeResponse(t, genRes, &generado)
+	assertResumenReferenciaBoleta(t, generado, emitido)
 }
 
 func TestAPI_Resumen_SinBoletas(t *testing.T) {
